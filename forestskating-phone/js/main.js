@@ -266,8 +266,8 @@
   function reportInf() { Online.note('i', metres()); if (S.signed) Online.write('i', S.rid, S.signed, metres()); }
   function options(back) {
     const lab = { auto: 'while learning', on: 'always', off: 'never' };
-    const draw = at => { show(`<div class="panel"><h2>Options</h2><div class="menu"><button data-a="m">Music: ${opt.music ? 'on' : 'off'}</button><button data-a="s">Sound effects: ${opt.sfx ? 'on' : 'off'}</button><button data-a="h">Key hints: ${lab[opt.hints]}</button>${PHONE ? '' : '<button data-a="f">Toggle full screen</button>'}<button data-a="b">Back</button></div></div>`,
-      { m: () => { opt.music = !opt.music; saveOpt(); draw(0); }, s: () => { opt.sfx = !opt.sfx; saveOpt(); draw(1); }, h: () => { opt.hints = { auto: 'on', on: 'off', off: 'auto' }[opt.hints]; saveOpt(); draw(2); }, f: fullscreen, b: back }, 'dim', back); if (at && !PHONE) ui.querySelectorAll('button')[at].focus(); };
+    const draw = at => { show(`<div class="panel"><h2>Options</h2><div class="menu"><button data-a="m">Music: ${opt.music ? 'on' : 'off'}</button><button data-a="s">Sound effects: ${opt.sfx ? 'on' : 'off'}</button><button data-a="h">Key hints: ${lab[opt.hints]}</button>${PHONE ? '' : '<button data-a="f">Toggle full screen</button>'}${SERVER && state === 'menu' ? `<button data-a="n">Name: ${esc(store.get('name', '') || 'not set')}</button>` : ''}<button data-a="b">Back</button></div></div>`,
+      { m: () => { opt.music = !opt.music; saveOpt(); draw(0); }, s: () => { opt.sfx = !opt.sfx; saveOpt(); draw(1); }, h: () => { opt.hints = { auto: 'on', on: 'off', off: 'auto' }[opt.hints]; saveOpt(); draw(2); }, f: fullscreen, n: () => ask('What is your name?', 'The others see it when you play together.', store.get('name', ''), 12, 'Save', n => { const q = Online.cleanName(n); if (q) store.set('name', q); options(back); }, () => options(back)), b: back }, 'dim', back); if (at && !PHONE) ui.querySelectorAll('button')[at].focus(); };
     draw(0);
   }
   function resume() { fixZoom(); show(null); down.clear(); edge.clear(); state = 'play'; Sound.music(true, W.level); }
@@ -294,7 +294,7 @@
   }
 
   /* ---------- playing together: rooms, names, invitations ---------- */
-  const TROUBLE = { full: 'Sorry, no room is free right now. Somebody else is playing. Try again a bit later.', key: 'That is not the right password.', code: 'There is no room with that code.', seats: 'That room is full: five is the most.', wait: 'Too many wrong passwords. Wait a minute and try again.', net: 'The server does not answer. Check your connection, or try again later.' };
+  const TROUBLE = { full: 'Somebody was faster and has the server now. Try again to join them with their password, or come back later.', short: 'The password needs at least three letters.', key: 'That is not the right password.', code: 'That room is closed already. Try again to make your own.', seats: 'That room is full: five is the most.', wait: 'Too many wrong passwords. Wait a minute and try again.', net: 'The server does not answer. Check your connection, or try again later.' };
   let lobbyOn = false, talkLog = [], saidAt = 0;
   /* ---------- chat: in the room before the race and by the campfire ---------- */
   const QUICK = ['Wheels ready!', 'Mind the stoats!', 'Hands off the ice!', 'Eat my snow!', 'Nice skating!', 'Hot juice?'];
@@ -311,20 +311,22 @@
     let v = val || ''; const keys = PHONE ? `<div class="keys">${['1234567890', 'QWERTYUIOPÅ', 'ASDFGHJKLÖÄ', 'ZXCVBNM-'].map((r, i) => `<div>${[...r].map(q => `<button data-k="${q}">${q}</button>`).join('')}${i === 3 && title.startsWith('Say') ? '<button data-k="!">!</button><button data-k="?">?</button><button data-k=" " class="wide">Space</button>' : ''}${i === 3 ? '<button data-k="<" class="wide" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>` : '';
     show(`<div class="panel ask"><h2>${title}</h2>${note ? `<p>${note}</p>` : ''}${PHONE ? '<div class="field"><span id="nm"></span></div>' : `<input id="nm" maxlength="${max}" autocomplete="off" autocapitalize="off" spellcheck="false">`}${keys}<div class="row"><button data-a="ok">${label}</button><button data-a="b" class="quiet">Back</button></div></div>`, { ok: () => { if (v.trim()) ok(v.trim()); }, b: back }, 'dim', back);
     const nm = $('#nm'), okB = ui.querySelector('[data-a=ok]'), set = t => { v = t.slice(0, max); if (PHONE) nm.textContent = v; okB.disabled = !v.trim(); }; if (!PHONE) { nm.value = v; nm.focus(); nm.select(); nm.addEventListener('input', () => set(nm.value)); nm.addEventListener('keydown', e => { if (e.key === 'Enter' && v.trim()) okB.click(); }); } set(v);
-    if (PHONE) ui.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { const q = b.dataset.k; set(q === '<' ? v.slice(0, -1) : v + (title.startsWith('Room') ? q : v || title.startsWith('Pass') ? q.toLowerCase() : q)); }));
+    if (PHONE) ui.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { const q = b.dataset.k; set(q === '<' ? v.slice(0, -1) : v + (title.startsWith('Room') ? q : v || /password|server/i.test(title) ? q.toLowerCase() : q)); }));
   }
-  /* With an invitation ({ code, key }) you only have to say who you are. */
+  /* One click: a free server is yours to reserve with a password of your own; a taken one asks for its password.
+     An invitation ({ code, key }) goes straight in. */
   function party(inv) {
-    lobbyOn = false; if (state !== 'menu') demo(); const name = store.get('name', ''), key = inv ? inv.key : store.get('roomkey', '');
+    lobbyOn = false; if (state !== 'menu') demo(); const name = store.get('name', ''), who = store.get('who', 'human');
     if (!name) return ask('What is your name?', 'The others see it above your head.', '', 12, 'Next', n => { const q = Online.cleanName(n); if (q) store.set('name', q); party(inv); }, menu);
-    if (!key) return ask('Password', 'Ask the person who runs the server.', '', 40, 'Next', k => { store.set('roomkey', k); party(inv); }, menu);
-    if (inv) return enter(Net.join(key, inv.code, name, store.get('who', 'human')), key);
-    show(`<div class="panel"><h2>Play together</h2><p>Experimental. Two to five people race for the Forest Cup, and forest animals fill the empty places.</p><div class="menu"><button data-a="new">Make a room</button><button data-a="join">Join with a code</button><button data-a="name">Name: ${esc(name)}</button><button data-a="b">Back</button></div></div>`,
-      { new: () => enter(Net.create(key, name, store.get('who', 'human')), key), join: () => ask('Room code', 'Four letters from the person who made the room.', '', 4, 'Join', q => enter(Net.join(key, q.toUpperCase(), name, store.get('who', 'human')), key), () => party()), name: () => ask('What is your name?', '', name, 12, 'Save', n => { const q = Online.cleanName(n); if (q) store.set('name', q); party(); }, () => party()), b: menu }, 'dim', menu);
+    if (inv) return enter(Net.join(inv.key, inv.code, name, who));
+    const join = () => ask('Sorry, the server is taken!', 'Somebody is playing on it right now. If they are your friends, type their password to join. If not, try again a bit later.', '', 40, 'Join', k => enter(Net.join(k.toLowerCase(), '', name, who)), menu);
+    const make = () => ask('Choose a password', 'The server is free! This reserves it for you and your friends. They join with the same password.', '', 40, 'Reserve the server', k => k.length < 3 ? trouble(TROUBLE.short) : enter(Net.create(k.toLowerCase(), name, who)), menu);
+    let here = true; const quit = () => { here = false; menu(); }; show('<div class="panel"><h2>Is anybody there?</h2><p>Looking at the server.</p><button data-a="b">Back</button></div>', { b: quit }, 'dim', quit);
+    Net.look().then(r => { if (!here) return; if (r.open === undefined) return trouble(TROUBLE.net); if (!r.open) return make(); if (r.open >= r.max) return join(); show('<div class="panel"><h2>Play together</h2><div class="menu"><button data-a="j">Join a room</button><button data-a="m">Make a new room</button><button data-a="b">Back</button></div></div>', { j: join, m: make, b: menu }, 'dim', menu); });
   }
-  function enter(p, key) {
+  function enter(p) {
     show('<div class="panel"><h2>Knocking on the door...</h2><p>Connecting to the server.</p></div>', {}, 'dim');
-    p.then(r => { if (r.ok) { talkLog = []; store.set('roomkey', key); return lobby(); } if (r.err === 'key') store.del('roomkey'); trouble(TROUBLE[r.err] || TROUBLE.net); });
+    p.then(r => { if (r.ok) { talkLog = []; return lobby(); } trouble(TROUBLE[r.err] || TROUBLE.net); });
   }
   const trouble = t => show(`<div class="panel"><h2>Hmm</h2><p>${t}</p><div class="row"><button data-a="a">Try again</button><button data-a="b" class="quiet">Main menu</button></div></div>`, { a: () => party(), b: menu }, 'dim', menu);
   function quitRoom() { lobbyOn = false; Net.leave(); if (S.net) S.net = null; state = 'over'; menu(); }
@@ -332,8 +334,8 @@
   function drawLobby(note) {
     const box = $('#say'), keep = box && { v: box.value, f: document.activeElement === box };
     const l = Net.list, here = l.filter(p => p.lobby), away = l.filter(p => !p.lobby), h = here.find(p => p.host), bots = 5 - here.length;
-    show(`<div class="panel lobby"><h2>Room <span class="code">${esc(Net.code)}</span></h2><div class="people">${here.map(p => `<div class="${p.me ? 'me' : ''}"><canvas width="260" height="250" data-p="${p.k}"></canvas><b>${esc(p.n)}</b><small>${p.me ? 'You' : CAST[p.k]}</small></div>`).join('')}${'<div class="empty"><i>+</i><small>computer rival</small></div>'.repeat(Math.max(0, bots))}</div>
-      <p>${away.length ? `${away.map(p => esc(p.n)).join(', ')} ${away.length > 1 ? 'are' : 'is'} still racing. You can start together when that cup is over.` : here.length < 2 ? 'Send the invitation to your friends, or read them the code.' : `${here.length} people and ${bots} computer rival${bots === 1 ? '' : 's'}.`}</p>
+    show(`<div class="panel lobby"><h2>Password <span class="code">${esc(Net.key)}</span></h2><div class="people">${here.map(p => `<div class="${p.me ? 'me' : ''}"><canvas width="260" height="250" data-p="${p.k}"></canvas><b>${esc(p.n)}</b><small>${p.me ? 'You' : CAST[p.k]}</small></div>`).join('')}${'<div class="empty"><i>+</i><small>computer rival</small></div>'.repeat(Math.max(0, bots))}</div>
+      <p>${away.length ? `${away.map(p => esc(p.n)).join(', ')} ${away.length > 1 ? 'are' : 'is'} still racing. You can start together when that cup is over.` : here.length < 2 ? 'The server is yours. Send the invitation to your friends, or tell them the password.' : `${here.length} people and ${bots} computer rival${bots === 1 ? '' : 's'}.`}</p>
       <div class="row">${Net.canStart ? `<button data-a="go"${away.length ? ' disabled' : ''}>Start the race</button>` : `<button disabled>Waiting for ${h ? esc(h.n) : 'the others'} to start</button>`}<button data-a="inv">${note || 'Invite friends'}</button><button data-a="who">Change character</button><button data-a="b" class="quiet">Leave</button></div>${chatBox()}</div>`,
     { ...chatActs(() => { lobbyOn = true; drawLobby(); }), go: () => Net.start(), inv: invite, who: () => { lobbyOn = false; pick(k => { Net.choose(k); lobbyOn = true; drawLobby(); }, () => { lobbyOn = true; drawLobby(); }, Net.taken); }, b: quitRoom }, 'dim', quitRoom); drawChat(keep);
     ui.querySelectorAll('canvas[data-p]').forEach(k => { const g = k.getContext('2d'); g.setTransform(1.72, 0, 0, 1.72, 120, 236); drawRider(g, k.dataset.p, { mode: 'ride', u: 1 }); });
@@ -341,7 +343,7 @@
   /* The link carries the code and the password after the #, a part that browsers never send to any server. */
   function invite() {
     const url = new URL('../', location.href.split('#')[0]).href + `#room=${Net.code}.${encodeURIComponent(Net.key)}`, copied = () => { if (lobbyOn) drawLobby('Link copied!'); };
-    if (PHONE && navigator.share) navigator.share({ title: 'Forestskating', text: `Come skate with me! Room ${Net.code}`, url }).catch(() => {});
+    if (PHONE && navigator.share) navigator.share({ title: 'Forestskating', text: 'Come skate with me!', url }).catch(() => {});
     else if (navigator.clipboard) navigator.clipboard.writeText(url).then(copied, () => prompt('Send this link to your friends', url)); else prompt('Send this link to your friends', url);
   }
   if (SERVER) Net.on = (e, d) => {
@@ -441,7 +443,7 @@
     const c = h2, P = W.player, L = W.cur(), k = hv.height / HUD_H; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, hv.width, hv.height); if (state === 'camp' || state === 'menu') return; c.setTransform(k * HZ, 0, 0, k * HZ, 0, 0);
     const text = (...a) => textTo(c, ...a), R = VW / HZ, I = inf(), big = I ? `${metres()} m` : String(Math.round(S.score)), rk = W.rank(P);
     text(big, 28, 46, I ? 42 : 34, I ? '#9ff0ff' : '#fff'); if (S.combo >= 5 && !I) text(`x${1 + Math.min(4, Math.floor(S.combo / 5))}`, 36 + c.measureText(big).width, 46, 24, '#ffe27a');
-    if (I) text(`best ${Math.max(Online.mine('i'), metres())} m`, 28, 80, 19); else if (S.net) text(`Room ${Net.code}`, 28, 80, 19); else for (let i = 0; i < MAX_HEARTS; i++) drawHeart(c, 42 + i * 34, 72, 1.2, i < S.hearts);
+    if (I) text(`best ${Math.max(Online.mine('i'), metres())} m`, 28, 80, 19); else if (S.net) text('Together', 28, 80, 19); else for (let i = 0; i < MAX_HEARTS; i++) drawHeart(c, 42 + i * 34, 72, 1.2, i < S.hearts);
     drawAcorn(c, 160, 74); text(`${S.acorns}/${ACORNS_PER_HEART}`, 176, 80, 19);
     rr(c, 26, 96, 132, 18, 9, 'rgba(16,26,52,.7)'); rr(c, 30, 100, Math.max(8, 124 * P.en), 10, 5, P.tired ? '#ff7a6a' : P.draft ? '#9ff0ff' : '#ffc94d'); text(P.draft ? 'slipstream' : 'energy', 168, 112, 17, P.draft ? '#9ff0ff' : '#fff');
     if (P.balls && !PHONE) { const x = P.diamonds ? 176 : 42; put(c, OB.ball, x - 11, 144, 0.3, 0.3); text(`${P.balls}`, x + 18, 141, 20); text('press Q', x + 40, 140, 16, '#e6f3ff'); }

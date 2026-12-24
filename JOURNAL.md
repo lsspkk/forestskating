@@ -77,3 +77,11 @@ How this game was made: the prompts about the game, in order and in the original
 > use forest skating theme for the phrases. i hope free short text is possible too
 
 **Result:** a small chat in the room before the race and at the rest area, with forest skating phrases for quick taps and free text up to 60 letters. By the campfire the words also appear in a bubble above whoever said them.
+
+### 12. One server, one password
+
+> when i click the play to gether. either ask a pasword or do a server. that will reserve the only server and ask password t ouse
+
+> also if server is reserved. just say something like sorry on top of the create server button or whatever.
+
+**Result:** "Play together" looks at the server first. Free: choose a password, and the server is reserved for you and your friends. Taken: it says sorry, and friends can type the password to join. Room codes are gone from the screens, and the invitation link still works.

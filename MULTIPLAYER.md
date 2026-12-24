@@ -1,12 +1,12 @@
 # Playing together (experimental)
 
-Two to five people race for the Forest Cup; computer rivals fill the empty places. One person makes a room and sends the invitation link, or reads out the four-letter code.
+Two to five people race for the Forest Cup; computer rivals fill the empty places. "Play together" looks at the server first. If it is free, you choose a password and that reserves the only room. If it is taken, you are asked for the password. An invitation link goes straight in.
 
 **Files**
 - `forestskating/js/config.js`: the server's address. Empty = the button is hidden.
 - `forestskating/js/net.js`: rooms, messages, following the others, finishing order.
 - `forestskating/js/world.js`: the race. Same seed = same track everywhere (`tools/net-check.js` checks it).
-- The server is a small relay that passes messages between the people in one room. It is not in git, and neither is the password.
+- The server is a small relay that passes messages between the people in one room. It is not in git.
 
 **How it works**
 - You move your own rider at once. The others are drawn about 0.15 s in the past, along the path their phones report 20 times a second (14 bytes per rider).

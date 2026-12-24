@@ -140,7 +140,8 @@ const Net = (() => {
   function finish() { W = null; on('end'); }
 
   return {
-    set on(f) { on = f; }, create: (k, n, who) => enter({ key: k, do: 'create' }, n, who), join: (k, c, n, who) => enter({ key: k, do: 'join', code: c }, n, who), leave() { code = ''; key = ''; leave(); }, start, tick, go, chat,
+    // look: is a room open? One more try if the line is shaky
+    set on(f) { on = f; }, async look() { const r = await dial({ do: 'look' }); if (r.open !== undefined) return r; await new Promise(k => setTimeout(k, 500)); return dial({ do: 'look' }); }, create: (k, n, who) => enter({ key: k, do: 'create' }, n, who), join: (k, c, n, who) => enter({ key: k, do: 'join', code: c }, n, who), leave() { code = ''; key = ''; leave(); }, start, tick, go, chat,
     lobby() { me.lobby = true; me.k = free(me.k); tell(); }, choose(k) { me.k = free(k); tell(); }, get taken() { return [...people.values()].filter(p => p && p.lobby).map(p => p.k); },
     get list() { return [[id, me], ...people].filter(([, p]) => p).sort((a, b) => a[0] - b[0]).map(([i, p]) => ({ id: i, n: p.n, k: p.k, lobby: p.lobby, me: i === id, host: i === lobbyHost() })); },
     get code() { return code; }, get key() { return key; }, get isHost() { return host === id; }, get canStart() { return lobbyHost() === id; }, get hostRider() { return W && seats.has(host) ? W.riders[seats.get(host)] : null; }, get inRace() { return !!W; },
