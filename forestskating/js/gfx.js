@@ -99,6 +99,7 @@ function paintRider(c, r, x, y) {
     const a = r.leap > 0 ? -0.22 + 0.4 * (1 - r.leap / r.leapT) : r.grind ? r.lean * 0.62 : r.ramp ? -0.38 : m === 'air' ? clamp(-r.vy / 2600, -0.3, 0.25) : 0;
     if (r.grind) { put(c, boards[r.kind], 0, 0); c.rotate(a); } else if (a) c.rotate(a); pose(c, r.kind, m, t * (m === 'push' ? 1.5 : 1));
   }
+  if (r.splat > 0) { const k = Math.min(1, r.splat * 2.5); put(c, OB.splat, 8, r.duck > 0 ? -44 : -70, k, k); }
   c.restore();
 }
 
@@ -115,6 +116,7 @@ function buildObstacles() {
   OB.swing = shot({ type: 'swing', w: 460 }, 0, -354, 460, 372, drawObsBack);
   OB.log = spr(-66, -22, 134, 42, g => { rr(g, -62, -17, 124, 34, 15, '#7b5437'); line(g, [[-44, -6], [30, -7]], '#5d3d27', 2.4); line(g, [[-20, 5], [44, 6]], '#5d3d27', 2.4); line(g, [[-50, -16], [50, -16]], '#fff', 6); ell(g, 57, 0, 9, 16, '#d9b27c'); ell(g, 57, 0, 5, 9, '#b98a55'); [-40, 40].forEach(x => line(g, [[x, -17], [x, 16]], '#d8c590', 4)); });
   OB.shadow = spr(-40, -10, 80, 20, g => ell(g, 0, 0, 38, 8, 'rgba(12,18,36,.34)')); OB.ball = shot({ type: 'ball', w: 74, h: 66, rot: 0 }, -3, -62, 80, 80, drawObsFront); OB.sled = spr(-58, -78, 104, 92, drawSled);
+  OB.pack = spr(-34, -44, 68, 54, g => { ell(g, 0, 2, 30, 7, 'rgba(12,18,36,.3)'); for (const [x, y] of [[-13, -8], [13, -8], [0, -26]]) { ell(g, x, y, 12.5, 12, '#a9c4de'); ell(g, x - 1, y - 1.5, 11, 10.5, '#ffffff'); ell(g, x + 3, y + 3, 4, 3, '#d3e3f2'); } }); OB.splat = spr(-22, -20, 44, 40, g => { for (let i = 0; i < 8; i++) { const a = i * 0.785, q = 9 + hash(i) * 8; ell(g, Math.cos(a) * q, Math.sin(a) * q * 0.8, 6, 5.4, '#f4faff'); } ell(g, 0, 0, 13, 11, '#ffffff'); });
   OB.icicle = spr(-22, -72, 44, 76, g => shard(g, 0, 0, 1)); OB.branch = spr(-160, -430, 320, 42, g => { line(g, [[-150, -412], [40, -398], [150, -408]], '#5b4030', 13); line(g, [[-150, -420], [40, -406], [150, -416]], '#fff', 7); });
   OB.shards = spr(-20, 0, 80, 22, g => { for (let i = 0; i < 5; i++) poly(g, [[-14 + i * 14, 18], [-8 + i * 14, 6 + hash(i) * 6], [-3 + i * 14, 18]], '#e6f6ff'); });
   const trunk = { type: 'tunnel', w: 1200 }; OB.trunk = shot(trunk, 288, -92, 288, 126, drawObsFront); OB.trunkEnd = shot(trunk, -14, -92, 62, 126, drawObsFront);

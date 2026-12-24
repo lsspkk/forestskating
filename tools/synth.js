@@ -60,6 +60,9 @@ const FX = {
   pass: [0.16, (z, t) => z.tone(t, 700, 0.12, 'triangle', 0.24, 1050)],
   count: [0.2, (z, t) => z.tone(t, 440, 0.15, 'square', 0.15)], go: [0.5, (z, t) => z.tone(t, 880, 0.45, 'square', 0.17)],
   ui: [0.1, (z, t) => z.tone(t, 520, 0.06, 'triangle', 0.25)], over: [1.1, (z, t) => run(z, t, [440, 415, 392, 294], 0.2, 0.4, 'triangle', 0.3)],
+  throw: [0.2, (z, t) => { z.noise(t, 0.14, 0.4, 2200); z.tone(t, 420, 0.12, 'sine', 0.18, 760); }],
+  splat: [0.28, (z, t) => { z.noise(t, 0.2, 0.9, 900, 'lowpass'); z.noise(t + 0.02, 0.1, 0.4, 3800); }],
+  pack: [0.26, (z, t) => run(z, t, [740, 988, 1245], 0.05, 0.12, 'triangle', 0.24)],
   shard: [0.16, (z, t) => { z.tone(t, 2400, 0.12, 'triangle', 0.2, 1300); z.noise(t, 0.12, 0.3, 5000); }],
 };
 

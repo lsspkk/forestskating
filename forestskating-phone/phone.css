@@ -18,6 +18,7 @@ html,body{position:fixed;inset:0;width:100%;height:100%;overscroll-behavior:none
 .btn svg{width:2.7em}.btn b{position:absolute;right:.4em;bottom:.15em}
 .btn.none{display:none}
 .btn.gem{position:absolute;right:max(1em,var(--r));bottom:calc(max(.8em,var(--b)) + 5.7em)}
+.btn.fire{position:absolute;left:max(1em,var(--l));bottom:calc(max(.8em,var(--b)) + 5.7em);background:rgba(58,98,140,.85)}
 .btn.pause{position:absolute;right:max(1em,var(--r));top:8em;width:3.6em;height:3.3em;flex-direction:row;gap:.4em}
 .btn.pause i{width:.4em;height:1.3em;background:currentColor}
 #hud{left:var(--l);width:calc(100% - var(--l) - var(--r))}
@@ -34,7 +35,7 @@ h2{font-size:1.6em;margin-bottom:.4em}
 .list{height:14em}.boards>div{width:22em}
 #ui.camp{padding-right:max(1em,var(--r))}#ui.camp .panel{width:24em}#ui.camp p{font-size:1em;margin-bottom:.4em}
 #cup{font-size:1.02em}#cup canvas{width:2.4em}
-.cast canvas{height:4.7em}.cast button{min-width:11em}
+.cast canvas{height:4.1em}.cast button{min-width:11em}
 .sign{width:50em}.sign .list{height:7.4em;margin-bottom:.5em}.sign .list.tall,.tall{height:15em}
 .keys div{display:flex;gap:.3em;margin-bottom:.3em}
 .keys button{flex:1;text-align:center;padding:0;min-height:2em}.keys .wide{flex:2}

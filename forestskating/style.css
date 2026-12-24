@@ -47,6 +47,7 @@ button.quiet:hover,button.quiet:focus{background:#54382a}
 .cast button{text-align:center;padding:.3em .6em .5em;min-width:9.4em}
 .cast canvas{display:block;height:6em;margin:0 auto}
 .cast small{display:block;margin:0;font-size:.62em}
+.cast small.good{color:#1c625e;font-weight:800}
 .sign{width:40em}.sign .list{height:15em}
 .sign input{font-size:1em;width:100%;padding:.1em .4em}
 #nm{display:inline-block;min-width:8em;background:#fff7e0;color:#3a2616;font-weight:800;border-radius:.3em;padding:.05em .4em;min-height:1.3em}

@@ -2,10 +2,11 @@
 /* Music and effects are ready-made recordings in audio/ (made by tools/render-audio.js).
    They are loaded once; during a race the phone only plays two or three of them back. */
 const Sound = (() => {
+  const VER = (document.currentScript.src.split('?')[1] || '');
   let ac, musicBus, sfxBus, rollGain, rollV = 0, playing = false, inf = false, level = 1, sec = 0, nextT = 0, live = []; const on = { music: true, sfx: true }, bufs = {}, asked = {};
   function load(f) {
     if (asked[f]) return; asked[f] = true; const M = AUDIO_MAP[f];
-    fetch(`audio/${f}.mp3`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    fetch(`audio/${f}.mp3?${VER}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(b => new Promise((ok, no) => { const D = ac || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100); D.decodeAudioData(b, ok, no); }))
       .then(b => { const d = b.getChannelData(0); let i = 0; while (i < 20000 && Math.abs(d[i]) < 0.25 / M.gain) i++; M.zero = (i < 20000 ? i / b.sampleRate : 0) + 0.1; bufs[f] = b; feed(); }).catch(() => { asked[f] = false; });   // no sound is fine too
   }

@@ -11,6 +11,7 @@ A side-scrolling skateboard race through a winter forest: five races for the For
 | A | Brake; lean left on a rail |
 | S | Duck |
 | D | Push, uses energy; lean right on a rail |
+| Q | Throw a snowball |
 | E | Diamond leap |
 | Esc, M, F | Pause, mute, full screen |
 
