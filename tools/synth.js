@@ -25,45 +25,44 @@ function writeSection(z, S, part, endless, t0) {
   for (let b = 0; b < 64; b++) {
     const bar = b >> 4, i = b % 16, t = t0 + b * st + 0.002, c = S.ch[bar], root = c[0];
     if (big || part === 'v' ? i % 4 === 0 : hype ? i === 0 || i === 6 || i === 10 : pre ? (bar < 2 ? i % 4 === 0 : bar === 2 && i % 2 === 0) : i === 0) z.tone(t, 165, 0.2, 'sine', 0.8, 42);
-    if ((big || part === 'v') && i % 8 === 4 || hype && i === 8) { z.noise(t, 0.12, 0.42, 1500); }
-    if (pre && bar === 3) z.noise(t, 0.05, 0.08 + i * 0.018, 1800 + i * 120);
-    if (!brk && i % 2 === 0) z.noise(t, i % 4 === 2 && big ? 0.08 : 0.025, i % 4 === 2 && big ? 0.14 : 0.07, 8500, 'highpass');
-    if (b === 0 && (big || hype)) z.noise(t, 1.3, 0.22, 6000, 'highpass');
+    if ((big || part === 'v') && i % 8 === 4 || hype && i === 8) { z.noise(t, 0.05, 0.3, 1500); z.tone(t, 210, 0.09, 'triangle', 0.35, 150); }
+    if (pre && bar === 3) z.tone(t, 180 + i * 9, 0.06, 'triangle', 0.1 + i * 0.012, 140);
+    if (!brk && i % 2 === 0) z.noise(t, 0.02, 0.05, 8500, 'highpass');
     const bp = big ? (endless ? [1, 0, 2, 0, 1, 0, 2, 1, 0, 1, 2, 0, 1, 0, 2, 2] : [1, 0, 0, 1, 0, 0, 2, 0, 1, 0, 1, 0, 0, 2, 0, 1]) : pre && bar === 3 || brk ? [] : [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, hype ? 2 : 0, 0, 0];
     if (bp[i]) z.tone(t, mtof(root - 12 + (bp[i] === 2 ? 12 : 0)), hype ? 0.42 : st * 1.7, hype ? 'sine' : 'triangle', 0.5);
     if (!hype && (big ? [0, 3, 6, 10, 12] : [0, 6]).includes(i) && !(pre && bar === 3 && i)) c.slice(1).forEach(k => z.saw(t, mtof(root + 12 + k), big ? st * 2.6 : st * 5, big ? 0.05 : 0.028, big ? 5200 : 1500 + (pre ? bar * 900 : 0)));
     if ((part === 'v' || pre || brk) && i % 2 === 0) z.tone(t, mtof(root + 24 + c[[1, 3, 2, 4, 3, 2, 4, 3][i / 2]]), 0.16, 'triangle', 0.1);
     const m = big ? S.hook[bar][i] : part === 'v' || pre ? S.verse[bar][i] : 0;
     if (m) { if (big) { z.saw(t, mtof(m), st * 2.4, 0.085, 6500); z.chop(t, m - 12, st * 2.6, 0.45, i + bar); } else { z.chop(t, m, st * 2.4, 0.42, i); z.tone(t, mtof(m + 12), 0.14, 'triangle', 0.08); } }
-    if (hype) { if (i === 4 || i === 12 && bar % 2) { z.chop(t, root + 24, 0.16, 0.8, 1); z.noise(t, 0.08, 0.2, 2400); } if (bar === 3 && i > 7 && i % 2 === 0) z.chop(t, root + 19 + i, 0.1, 0.5, i / 2); }
+    if (hype) { if (i === 4 || i === 12 && bar % 2) { z.chop(t, root + 24, 0.16, 0.8, 1); z.noise(t, 0.04, 0.16, 2400); } if (bar === 3 && i > 7 && i % 2 === 0) z.chop(t, root + 19 + i, 0.1, 0.5, i / 2); }
   }
 }
 
 /* ---------- effects, all in one recording ---------- */
 const run = (z, t, l, step, len, type, vol) => l.forEach((f, k) => z.tone(t + k * step, f, len, type, vol));
 const FX = {
-  jump: [0.2, (z, t) => { z.noise(t, 0.09, 0.6, 1200); z.tone(t, 240, 0.16, 'sine', 0.3, 520); }],
-  land: [0.15, (z, t) => { z.noise(t, 0.1, 0.5, 500); z.tone(t, 120, 0.1, 'sine', 0.4, 60); }],
-  grind: [0.4, (z, t) => { z.noise(t, 0.35, 0.35, 3600); z.tone(t, 1250, 0.3, 'square', 0.04, 1180); }],
-  crash: [0.55, (z, t) => { z.noise(t, 0.4, 1, 380, 'lowpass'); z.tone(t, 300, 0.45, 'sawtooth', 0.2, 60); [0, 0.1, 0.19].forEach(k => z.tone(t + k, 700 - k * 1500, 0.05, 'square', 0.12)); }],
+  jump: [0.2, (z, t) => { z.tone(t, 240, 0.16, 'sine', 0.3, 520); }],
+  land: [0.15, (z, t) => { z.tone(t, 120, 0.1, 'sine', 0.4, 60); }],
+  grind: [0.4, (z, t) => { z.tone(t, 1250, 0.3, 'triangle', 0.14, 1180); z.tone(t, 1870, 0.18, 'sine', 0.08, 1790); }],
+  crash: [0.55, (z, t) => { z.tone(t, 130, 0.22, 'sine', 0.6, 45); z.tone(t, 300, 0.45, 'sawtooth', 0.2, 60); [0, 0.1, 0.19].forEach(k => z.tone(t + k, 700 - k * 1500, 0.05, 'square', 0.12)); }],
   acorn: [0.22, (z, t) => { z.tone(t, 988, 0.07, 'triangle', 0.22); z.tone(t + 0.06, 1319, 0.12, 'triangle', 0.22); }],
   save: [0.65, (z, t) => run(z, t, [523, 659, 784, 1047], 0.09, 0.3, 'triangle', 0.3)],
   finish: [1.7, (z, t) => { run(z, t, [587, 587, 587, 784, 988, 1175], 0.12, 0.4, 'square', 0.12); run(z, t + 0.7, [1568, 1976, 2349, 3136], 0.07, 0.5, 'sine', 0.2); }],
-  leap: [1.3, (z, t) => { z.tone(t, 180, 1.1, 'sawtooth', 0.22, 1400); z.noise(t, 1.2, 0.6, 1500); run(z, t, [1568, 2093, 2637], 0.08, 0.5, 'sine', 0.18); }],
+  leap: [1.3, (z, t) => { z.tone(t, 180, 1.1, 'sawtooth', 0.22, 1400); run(z, t, [1568, 2093, 2637], 0.08, 0.5, 'sine', 0.18); }],
   bail: [0.22, (z, t) => z.tone(t, 300, 0.18, 'triangle', 0.35, 700)],
-  back: [0.2, (z, t) => { z.noise(t, 0.1, 0.5, 500); z.tone(t, 520, 0.12, 'triangle', 0.25, 780); }],
+  back: [0.2, (z, t) => { z.tone(t, 520, 0.12, 'triangle', 0.25, 780); }],
   trick: [0.3, (z, t) => run(z, t, [880, 1175, 1480], 0.05, 0.12, 'square', 0.09)],
-  pull: [0.12, (z, t) => { z.noise(t, 0.06, 0.35, 900); z.tone(t, 330, 0.08, 'triangle', 0.25, 440); }],
-  bonk: [0.3, (z, t) => { z.tone(t, 520, 0.22, 'square', 0.16, 160); z.noise(t, 0.08, 0.4, 700); }],
+  pull: [0.12, (z, t) => { z.tone(t, 330, 0.08, 'triangle', 0.25, 440); }],
+  bonk: [0.3, (z, t) => { z.tone(t, 520, 0.22, 'square', 0.16, 160); }],
   squeak: [0.22, (z, t) => { z.tone(t, 1700, 0.07, 'triangle', 0.22, 2500); z.tone(t + 0.09, 2100, 0.08, 'triangle', 0.2, 1500); }],
   arrive: [0.3, (z, t) => run(z, t, [659, 880], 0.08, 0.18, 'triangle', 0.28)],
   pass: [0.16, (z, t) => z.tone(t, 700, 0.12, 'triangle', 0.24, 1050)],
   count: [0.2, (z, t) => z.tone(t, 440, 0.15, 'square', 0.15)], go: [0.5, (z, t) => z.tone(t, 880, 0.45, 'square', 0.17)],
   ui: [0.1, (z, t) => z.tone(t, 520, 0.06, 'triangle', 0.25)], over: [1.1, (z, t) => run(z, t, [440, 415, 392, 294], 0.2, 0.4, 'triangle', 0.3)],
-  throw: [0.2, (z, t) => { z.noise(t, 0.14, 0.4, 2200); z.tone(t, 420, 0.12, 'sine', 0.18, 760); }],
-  splat: [0.28, (z, t) => { z.noise(t, 0.2, 0.9, 900, 'lowpass'); z.noise(t + 0.02, 0.1, 0.4, 3800); }],
+  throw: [0.2, (z, t) => { z.tone(t, 420, 0.12, 'sine', 0.18, 760); }],
+  splat: [0.28, (z, t) => { z.tone(t, 260, 0.16, 'sine', 0.6, 70); z.tone(t, 900, 0.06, 'triangle', 0.16, 300); }],
   pack: [0.26, (z, t) => run(z, t, [740, 988, 1245], 0.05, 0.12, 'triangle', 0.24)],
-  shard: [0.16, (z, t) => { z.tone(t, 2400, 0.12, 'triangle', 0.2, 1300); z.noise(t, 0.12, 0.3, 5000); }],
+  shard: [0.16, (z, t) => { z.tone(t, 2400, 0.12, 'triangle', 0.2, 1300); z.tone(t + 0.04, 3100, 0.08, 'sine', 0.1, 1900); }],
 };
 
 /* Pieces are laid one after another in a file; the map tells the game where each one starts. */

@@ -1,7 +1,7 @@
 'use strict';
 /* Everything that moves is painted here from images prepared once: scenery strips, rider sheets,
    obstacle sprites and text labels. A frame is a few dozen drawImage calls, which phones like. */
-const SS = PHONE ? 1 : 1.5;                 // sprite pixels per game unit
+const SS = PHONE ? 0.75 : 1.5;                // sprite pixels per game unit
 let RS = 1;                                 // screen pixels per game unit, set by resize()
 const snap = v => Math.round(v * RS) / RS, WHITE = { snow: hex('#f4faff') };
 function spr(x0, y0, w, h, fn, s = SS) { const c = document.createElement('canvas'); c.width = Math.ceil(w * s); c.height = Math.ceil(h * s); const g = c.getContext('2d'); g.scale(s, s); g.translate(-x0, -y0); fn(g); c.ox = x0; c.oy = y0; c.lw = c.width / s; c.lh = c.height / s; c.s = s; return c; }
@@ -15,7 +15,17 @@ const Bg = (() => {
   const wave = (P, k, ph) => x => Math.sin(x * TAU * k / P + ph);
   function hill(g, P, y, amp, ph, col, bottom) { const a = wave(P, 3, ph), b = wave(P, 8, 0); g.beginPath(); g.moveTo(-4, bottom); for (let x = -4; x <= P + 24; x += 12) g.lineTo(x, y + a(x) * amp + b(x) * amp * 0.35); g.lineTo(P + 24, bottom); g.closePath(); g.fillStyle = col; g.fill(); }
   const around = (P, st, fn) => { const n = P / st; for (let i = -3; i < n + 3; i++) fn(mod(i, n), i * st); };
-  const LAYERS = [
+  /* Phones: everything far away is one picture, night colours are painted in beforehand, and nothing is drawn twice. */
+  const FAR = 2300, far = { par: 0.05, P: FAR, mk: th => spr(0, 60, FAR + 2, 452, g => {
+    const q = g.createLinearGradient(0, 0, 0, 470); q.addColorStop(0, rgb(th.s1)); q.addColorStop(1, rgb(th.s2)); g.fillStyle = q; g.fillRect(0, 0, FAR + 4, 520);
+    if (th.stars) for (let i = 0; i < 130; i++) { g.fillStyle = `rgba(255,255,255,${th.stars * (0.3 + 0.6 * hash(i + 50))})`; const s = 1.4 + hash(i + 9) * 1.8; g.fillRect(hash(i) * FAR, 66 + hash(i + 200) * 270, s, s); }
+    if (th.sun) { const r = g.createRadialGradient(980, 210, 10, 980, 210, 190); r.addColorStop(0, 'rgba(255,250,225,.95)'); r.addColorStop(0.2, 'rgba(255,240,200,.45)'); r.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = r; g.fillRect(780, 0, 400, 420); }
+    else if (th.stars > 0.5) { ell(g, 1000, 190, 34, 34, 'rgba(240,245,255,.95)'); ell(g, 988, 182, 7, 6, 'rgba(190,200,225,.6)'); ell(g, 1010, 200, 9, 7, 'rgba(190,200,225,.5)'); }
+    if (th.aurora) { g.globalAlpha = th.aurora * 0.9; g.drawImage(aurora, 0, 0, FAR, 340); g.globalAlpha = 1; }
+    ridge(g, FAR, 430, 185, 2, rgb(th.mt), rgb(mix(th.snow, th.mt, 0.12)));
+    trees(g, FAR, 57.5, 462, 0.42, 0.7, Sprites.far, 1); hill(g, FAR, 464, 11, 1, rgb(mix(th.snow, th.f2, 0.14)), 514);
+  }) };
+  const FULL = [
     { par: 0, mk: th => spr(0, 0, VW, 500, g => {
       const q = g.createLinearGradient(0, 0, 0, 470); q.addColorStop(0, rgb(th.s1)); q.addColorStop(1, rgb(th.s2)); g.fillStyle = q; g.fillRect(0, 0, VW, 500);
       if (th.stars) for (let i = 0; i < 110; i++) { g.fillStyle = `rgba(255,255,255,${th.stars * (0.3 + 0.6 * hash(i + 50))})`; const s = 1 + hash(i + 9) * 1.8; g.fillRect(hash(i) * VW, 60 + hash(i + 200) * 270, s, s); }
@@ -38,12 +48,15 @@ const Bg = (() => {
       around(2080, 260, (i, x0) => { const x = x0 + hash(i + 8) * 180, k = Math.floor(hash(i + 44) * 4), y = 672 + hash(i) * 30; if (k === 0) { ell(g, x, y, 30, 15, '#8a929f'); ell(g, x - 3, y - 7, 28, 10, '#fff'); } else if (k === 1) for (let j = -3; j <= 3; j++) line(g, [[x, y + 8], [x + j * 8, y - 26 + Math.abs(j) * 4]], '#b59a62', 2.4); else if (k === 2) { line(g, [[x - 30, y], [x + 34, y - 8]], '#6b4d38', 9); line(g, [[x - 30, y - 5], [x + 34, y - 13]], '#fff', 4); } });
     }) },
   ];
+  const LAYERS = PHONE ? [far, ...FULL.slice(4)] : FULL;
   function ridge(g, P, y, amp, sd, col, cap) { around(P - P % 230, 230, (i, x) => { const h = amp * (0.55 + 0.45 * hash(i * 3 + sd * 999)), w = 210 + 90 * hash(i + 77), px = x + (hash(i + 5) - 0.5) * 60, k = 0.36; poly(g, [[px, y - h], [x + w, y + 60], [x - w, y + 60]], col); poly(g, [[px, y - h], [lerp(px, x + w, k), lerp(y - h, y + 60, k)], [px + 22, y - h * 0.72], [px + 2, y - h * 0.6], [px - 20, y - h * 0.74], [lerp(px, x - w, k * 0.85), lerp(y - h, y + 60, k * 0.85)]], cap); }); }
   function trees(g, P, st, y, s0, s1, set, sd) { around(P, st, (i, x0) => { const h = hash(i * 1.7 + sd * 55); if (h < 0.16) return; const x = x0 + hash(i + 31) * st * 0.8, s = lerp(s0, s1, hash(i + 3)), im = set[Math.floor(h * 97) % set.length]; g.drawImage(im, x - im.lw * s / 2, y + Math.sin(x * TAU * 2 / P) * 8 - im.lh * s, im.lw * s, im.lh * s); }); }
 
   let cur = null, nxt = null, fade = 0, deco, aurora;
   const make = k => ({ k, th: THEMES[k], im: [] }), keyOf = n => (n - 1) % THEMES.length;
-  const build = s => { if (s.im.length < LAYERS.length) s.im.push(LAYERS[s.im.length].mk(s.th)); return s.im.length === LAYERS.length; };
+  const sheer = t => { const m = 1 - Math.min(...t) / 255; return m < 0.03 ? '' : `rgba(${t.map(v => clamp((v - 255 * (1 - m)) / m, 0, 255) | 0).join()},${m})`; };
+  const shade = (im, th) => { const col = PHONE && sheer(th.tint); if (col) { const g = im.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = col; g.fillRect(0, 0, im.width, im.height); } return im; };
+  const build = s => { if (s.im.length < LAYERS.length) s.im.push(shade(LAYERS[s.im.length].mk(s.th), s.th)); return s.im.length === LAYERS.length; };
   const drop = s => { if (s) for (const i of s.im) i.width = i.height = 0; };      // iOS gives canvas memory back only when asked
   function init() {
     deco = [spr(-45, -100, 90, 106, g => drawSnowman(g, 0, 0)), spr(-90, -132, 180, 138, g => drawHut(g, 0, 0, WHITE)), null, spr(-50, -30, 100, 60, g => { ell(g, 0, 0, 46, 26, '#8d97a3'); ell(g, -6, -11, 42, 17, '#f4faff'); }), null];
@@ -55,7 +68,7 @@ const Bg = (() => {
       const L = LAYERS[i]; if (!!L.front !== front) continue; if (L.par === 1 && mid) mid();
       if (L.deco) { const o = cam * 0.7; for (let j = Math.floor(o / 420) - 1; j * 420 - o < VW + 300; j++) { const k = Math.floor(hash(j + 60) * 5), x = j * 420 - o + hash(j) * 200; if (k === 2) c.drawImage(Sprites.birch[1], x - 90, 150, 180, 360); else if (deco[k]) put(c, deco[k], x, 507); } }
       layer(c, L, cur.im[i], cam); if (fade > 0) { c.globalAlpha = fade; layer(c, L, nxt.im[i], cam); c.globalAlpha = 1; }
-      if (i === 0) { const a = lerp(cur.th.aurora, fade > 0 ? nxt.th.aurora : cur.th.aurora, fade); if (a > 0.02) { c.globalAlpha = a * (0.8 + 0.2 * Math.sin(time * 0.7)); c.drawImage(aurora, -160 + Math.sin(time * 0.13) * 120, 0, VW + 320, 340); c.globalAlpha = 1; } }
+      if (i === 0 && !PHONE) { const a = lerp(cur.th.aurora, fade > 0 ? nxt.th.aurora : cur.th.aurora, fade); if (a > 0.02) { c.globalAlpha = a * (0.8 + 0.2 * Math.sin(time * 0.7)); c.drawImage(aurora, -160 + Math.sin(time * 0.13) * 120, 0, VW + 320, 340); c.globalAlpha = 1; } }
     }
   }
   return {
@@ -63,12 +76,12 @@ const Bg = (() => {
     /* Jump straight to a level's look (blocking), or prepare it piece by piece while playing. */
     set(n) { const k = keyOf(n); fade = 0; if (cur && cur.k === k) return; if (nxt && nxt.k === k) { drop(cur); cur = nxt; nxt = null; } else { drop(cur); cur = make(k); } while (!build(cur)); },
     prepare(n) { const k = keyOf(n); if (nxt && nxt.k === k || cur.k === k || fade > 0) return; drop(nxt); nxt = make(k); },
-    step(dt, n) { const k = keyOf(n); if (nxt && nxt.im.length < LAYERS.length) build(nxt); if (cur.k === k) return; this.prepare(n); if (nxt && nxt.k === k && nxt.im.length === LAYERS.length) { fade += dt / 1.6; if (fade >= 1) { drop(cur); cur = nxt; nxt = null; fade = 0; } } },
+    step(dt, n) { const k = keyOf(n); if (nxt && nxt.im.length < LAYERS.length) build(nxt); if (cur.k === k) return; this.prepare(n); if (nxt && nxt.k === k && nxt.im.length === LAYERS.length) { fade += dt / (PHONE ? 0.5 : 1.6); if (fade >= 1) { drop(cur); cur = nxt; nxt = null; fade = 0; } } },
     reset() { drop(cur); drop(nxt); const k = cur ? cur.k : 0; cur = nxt = null; fade = 0; this.set(k + 1); },
     back: (c, cam, time, mid) => pass(c, cam, false, time, mid), front: (c, cam) => pass(c, cam, true, 0),
     get fall() { return lerp(cur.th.fall, fade > 0 ? nxt.th.fall : cur.th.fall, fade); },
     /* Evening light: one see-through sheet over the picture. */
-    tint(c) { const a = cur.th.tint, b = fade > 0 ? nxt.th.tint : a, t = mix(a, b, fade), m = 1 - Math.min(...t) / 255; if (m < 0.03) return; c.fillStyle = `rgba(${t.map(v => clamp((v - 255 * (1 - m)) / m, 0, 255) | 0).join()},${m})`; c.fillRect(-20, -20, VW + 40, VH + 120); },
+    tint(c) { if (PHONE) return; const a = cur.th.tint, col = sheer(mix(a, fade > 0 ? nxt.th.tint : a, fade)); if (!col) return; c.fillStyle = col; c.fillRect(-20, -20, VW + 40, VH + 120); },
   };
 })();
 

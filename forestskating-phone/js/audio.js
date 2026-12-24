@@ -3,7 +3,7 @@
    They are loaded once; during a race the phone only plays two or three of them back. */
 const Sound = (() => {
   const VER = (document.currentScript.src.split('?')[1] || '');
-  let ac, musicBus, sfxBus, rollGain, rollV = 0, playing = false, inf = false, level = 1, sec = 0, nextT = 0, live = []; const on = { music: true, sfx: true }, bufs = {}, asked = {};
+  let ac, musicBus, sfxBus, playing = false, inf = false, level = 1, sec = 0, nextT = 0, live = []; const on = { music: true, sfx: true }, bufs = {}, asked = {};
   function load(f) {
     if (asked[f]) return; asked[f] = true; const M = AUDIO_MAP[f];
     fetch(`audio/${f}.mp3?${VER}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
@@ -16,10 +16,9 @@ const Sound = (() => {
   function init() {
     if (ac) { if (ac.state !== 'running' && !document.hidden) ac.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); musicBus = ac.createGain(); sfxBus = ac.createGain(); musicBus.connect(ac.destination); sfxBus.connect(ac.destination);
-    // wheels on asphalt: a short loop of noise, already filtered
-    const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0), n = d.length; let y = 0; for (let i = -2000; i < n; i++) { y += 0.055 * (Math.random() * 2 - 1 - y); if (i >= 0) d[i] = y * 2.6; } for (let i = 0; i < 1500; i++) { const k = i / 1500; d[n - 1500 + i] = d[n - 1500 + i] * (1 - k) + d[0] * k; }
-    const s = ac.createBufferSource(); s.buffer = b; s.loop = true; rollGain = ac.createGain(); rollGain.gain.value = 0; s.connect(rollGain); rollGain.connect(sfxBus); s.start(); apply(); setInterval(feed, 400); feed();
+    ac = new AC({ latencyHint: PHONE ? 'balanced' : 'interactive' });     // a bigger buffer: no crackle when the phone is busy
+    musicBus = ac.createGain(); sfxBus = ac.createGain(); musicBus.connect(ac.destination); sfxBus.connect(ac.destination);
+    apply(); setInterval(feed, 400); feed();
   }
   function apply() { if (!ac) return; musicBus.gain.value = on.music ? 0.27 : 0; sfxBus.gain.value = on.sfx ? 0.62 : 0; }
   function stopAll() { for (const s of live) { try { s.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); s.s.stop(ac.currentTime + 0.25); } catch (e) { /* ended */ } } live = []; nextT = 0; }
@@ -33,6 +32,5 @@ const Sound = (() => {
     set(k, v) { on[k] = v; apply(); if (k === 'music' && ac) { if (!v) stopAll(); else feed(); } },
     music(p, lv) { const n = (lv || 1) > 5; level = lv || 1; if (p && level >= 4) load('endless'); const change = n !== inf; if (ac && (!p || change)) stopAll(); if (p && change) { inf = n; sec = 0; } if (!p && playing && sec) sec--; playing = p; feed(); },
     sleep(v) { if (ac) (v ? ac.suspend() : ac.resume()).catch(() => {}); }, state: () => ({ inf, sec, playing, ctx: ac && ac.state, ready: Object.keys(bufs) }),
-    roll(v) { if (ac && Math.abs(v - rollV) > 0.01) { rollV = v; rollGain.gain.setTargetAtTime(v, ac.currentTime, 0.05); } },
   };
 })();

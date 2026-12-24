@@ -47,3 +47,11 @@ How this game was made: the prompts about the game, in order and in the original
 > now you do what you think is best to produce good high quality game from this concept. I think they want me to create multiplayer version later. then i would have a small server somewhere, and they create a game session with a code. so small that at most 4 session can be crated in an in memory server. and this would ofc mean that the commands should be optimized with utp, and shared deterministic random generator, and all tricks of the scene that are required in a real time multiplayer game for max 5 people on their phones
 
 **Result:** the rivals became real opponents: before, even a clumsy player won almost every race. Snowballs lie on the road to be picked up and thrown, and rivals throw back. Each character is good at one thing. Tricks done on purpose give energy when landed and a stumble when not. Every run gets a new track, and the last stretch is announced. The race logic is now ready for multiplayer (shared seed, fixed steps, up to five people); the plan is in MULTIPLAYER.md.
+
+### 8. Smoother and quieter on the phone
+
+> on phone there is suprerough sound in the start sounds like radio noise when no channel is on. lasts lest than one second repeats sometimes. and the game is not smooth on phone its lagging sometimes. use any trick you want. make simpler rougher focus on playability
+
+> some bots go through obstacles, do fast fix simple
+
+**Result:** the hissing wheel sound is gone and the effects are plain tones. The phone version draws a simpler, slightly rougher picture with far less work, and motion is even on 60, 90 and 120 Hz screens. Rivals hop, duck or ride the rail after a fall instead of passing through things.

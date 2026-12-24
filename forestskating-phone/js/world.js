@@ -486,8 +486,9 @@ near(a, b) {
       return;
     }
     for (const o of this.near(r.x - 460, r.x + 80)) {
-      if (r.ghost.has(o)) continue;
       const end = o.x + o.w, inX = r.x + 12 > o.x && r.x - 12 < end;
+      // just been up from a fall: stay low under a high rail, and rivals get back on a rail, instead of going through
+      if (r.ghost.has(o)) { if (inX && !bank && o.type === 'high') r.duck = Math.max(r.duck, 0.1); else if (inX && !bank && !r.human && o.type === 'rail' && r.ground && r.x < end - 60) this.mount(r, o); continue; }
       let hit = false, why = '', slide = 0;
       switch (o.type) {
         case 'snow': { const q = (r.x - o.x - o.w / 2) / (o.w / 2 + 6); hit = Math.abs(q) < 1 && r.y < o.h * (1 - q * q) * 0.72; why = `Snow pile! Jump with ${KN.jump}`; break; }
@@ -513,10 +514,13 @@ near(a, b) {
           if (r.x > o.x && r.x <= end) { const u = (r.x - o.x) / o.w, s = o.h * u * Math.sqrt(u); if (r.ground || r.y <= s) { r.y = s; r.vy = 0; r.ground = true; r.ramp = o; } }
           else if (r.ramp === o && px <= end) { r.ramp = null; r.ground = false; r.vy = 860; r.cut = false; r.auto = this.rnd() < 0.8 ? 0.12 : 0; r.trickN = 0; this.ev('kick', r); }
       }
-      if (hit) { if (r.inv > 0 && o.type === 'tunnel') { r.mode = 'bank'; r.y = 0; r.vy = 0; r.ground = true; r.duck = 0; r.trick = 0; r.assist = r.qbuf = null; this.ev('bail', r); return; } if (r.inv > 0) { r.ghost.add(o); if (slide) r.y = Math.max(r.y, 1), r.ground = false, r.vy = 500; } else { this.crash(r, o, why, slide); return; } }
+      if (hit) { if (r.inv > 0 && o.type === 'tunnel') { r.mode = 'bank'; r.y = 0; r.vy = 0; r.ground = true; r.duck = 0; r.trick = 0; r.assist = r.qbuf = null; this.ev('bail', r); return; } if (r.inv > 0) { r.ghost.add(o); if (!r.human && !slide) this.dodge(r, o); if (slide) r.y = Math.max(r.y, 1), r.ground = false, r.vy = 500; } else { this.crash(r, o, why, slide); return; } }
       else if (r.x - 14 > end && !r.grind) this.cleared(r, o);
     }
   }
+  mount(r, o) { r.grind = o; r.y = o.h; r.vy = 0; r.gt = 0; r.lean = 0; r.leanV = 0.2; r.bal = 1; r.hopRail = null; r.ground = false; r.assist = null; r.trick = 0; r.duck = 0; }
+  /* A rival that cannot fall right now still has to look as if it cleared the thing. */
+  dodge(r, o) { if (o.type === 'high' || o.type === 'swing' || o.type === 'fort' && o.high) r.duck = Math.max(r.duck, 0.4); else if (o.type === 'rail') this.mount(r, o); else { r.y = Math.max(r.y, o.type === 'snow' ? 34 : 24); r.vy = Math.max(r.vy, 520); r.ground = false; r.ramp = null; } }
   cleared(r, o) { if (r.ghost.has(o)) return; r.ghost.add(o); r.plan.delete(o); if (r.human) this.ev('clear', { o, r }); }
 }
 if (typeof module !== 'undefined') module.exports = { World, RIVAL, TICK, TRAIT, packInput, unpackInput, dsin, CUP, CAST, TRICKS, LAST, genLevel, baseSpeed, levelLen, noInput, clamp, levelStart };

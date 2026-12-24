@@ -33,13 +33,15 @@
   const warm = () => W.riders.forEach(r => sheet(r.kind));
   function demo() {
     state = 'menu'; S = fresh(); parts = []; pops = []; flying = talk = camp = banner = null; W = new World({ level: 1 + Math.floor(Math.random() * 3), seed: S.seed, ev: onEvent, humans: [{ kind: S.who }] }); W.count = 0; W.player.diamonds = 0; W.riders.forEach(r => { r.x += 2500; r.v = baseSpeed(W.level); });
-    warm(); Bg.set(W.level); lead = LEAD; cam = W.player.x - lead; Sound.music(false); Sound.roll(0); h2.clearRect(0, 0, hv.width, hv.height);
+    warm(); Bg.set(W.level); lead = LEAD; cam = W.player.x - lead; Sound.music(false); h2.clearRect(0, 0, hv.width, hv.height);
   }
   const say = (t, sub, d) => { banner = { t, sub, d, m: d }; };
   const pop = (txt, col, x, y) => { if (state === 'play') { if (pops.length > 7) pops.shift(); pops.push({ txt, col: col || '#fff', x: x === undefined ? W.player.x : x, y: y === undefined ? sy(W.player) - 108 : y, t: 1.1 }); } };
   const speak = (r, t, d) => { talk = { r, t, d: d || 2.4 }; };
-  const sy = r => lerp(GY + r.lane, GY - BANK_H + 5 + r.lane * 0.2, r.depth) - r.y - Math.sin(Math.PI * r.depth) * 46;
-  function puff(x, y, n, col, sp, up) { if (PHONE) n = Math.ceil(n * 0.6); for (let i = 0; i < n && parts.length < (PHONE ? 90 : 300); i++) parts.push({ x, y, vx: (Math.random() - 0.5) * sp, vy: -Math.random() * (up || sp), t: 0.4 + Math.random() * 0.5, s: 0.35 + Math.random() * 0.7, col }); }
+  /* The race moves in fixed steps; the picture is drawn in between them, so motion is even on 60, 90 and 120 Hz screens. */
+  let between = 1; const jumpy = r => r.px === undefined || Math.abs(r.x - r.px) > 40, rx = r => jumpy(r) ? r.x : lerp(r.px, r.x, between), ry = r => jumpy(r) ? r.y : lerp(r.py, r.y, between);
+  const sy = r => lerp(GY + r.lane, GY - BANK_H + 5 + r.lane * 0.2, r.depth) - ry(r) - Math.sin(Math.PI * r.depth) * 46;
+  function puff(x, y, n, col, sp, up) { if (PHONE) n = Math.ceil(n * 0.4); for (let i = 0; i < n && parts.length < (PHONE ? 40 : 300); i++) parts.push({ x, y, vx: (Math.random() - 0.5) * sp, vy: -Math.random() * (up || sp), t: 0.4 + Math.random() * 0.5, s: 0.35 + Math.random() * 0.7, col }); }
   const award = (base, label) => { const m = 1 + Math.min(4, Math.floor(S.combo / 5)), p = base * m; S.score += p; pop(`${label ? label + ' ' : ''}+${p}`, m > 1 ? '#ffe27a' : '#fff'); };
   const PLACE_BONUS = [0, 2000, 1200, 700, 400, 200];
   const LINES = { // [came in before you, came in after you]
@@ -85,7 +87,7 @@
 
   /* ---------- the rest area: wait by the fire, see who comes, collect cup points ---------- */
   function enterCamp(d) {
-    state = 'camp'; const P = W.player, b = PLACE_BONUS[d.place]; if (S.hearts <= 0) S.hearts = 1; S.score += b; P.diamonds += d.place === 1 ? 2 : 1; S.hearts = MAX_HEARTS; Sound.roll(0); Sound.play('finish'); puff(P.x + 60, GY - 200, 50, '#8ff0ff', 520); banner = null; pops = []; store.set('seen2', seen);
+    state = 'camp'; const P = W.player, b = PLACE_BONUS[d.place]; if (S.hearts <= 0) S.hearts = 1; S.score += b; P.diamonds += d.place === 1 ? 2 : 1; S.hearts = MAX_HEARTS; Sound.play('finish'); puff(P.x + 60, GY - 200, 50, '#8ff0ff', 520); banner = null; pops = []; store.set('seen2', seen);
     down.clear(); edge.clear(); camp = { n: d.n, place: d.place, b }; const lastOne = d.n === LAST;
     show(`<div class="panel camp"><h2>${['', 'You won the level!', 'Second place', 'Third place', 'Fourth place', 'Last, but here'][d.place]}</h2><p>+${b} points and ${d.place === 1 ? 'two diamonds' : 'a diamond'}. Hot juice by the fire: all hearts back.</p><table id="cup"></table><button data-a="go" disabled>${lastOne ? 'See who won the cup' : `On to ${levelName(d.n + 1)}`}</button></div>`, { go: lastOne ? ceremony : leaveCamp }, 'camp');
     campTable(); const k = camp; setTimeout(() => { const q = ui.querySelector('.camp button'); if (camp === k && q) { q.disabled = false; q.focus({ preventScroll: true }); } }, 1500);
@@ -250,7 +252,7 @@
   }
   function resume() { fixZoom(); show(null); down.clear(); edge.clear(); state = 'play'; Sound.music(true, W.level); }
   function pause() {
-    state = 'pause'; Sound.music(false); Sound.roll(0); const I = inf(); if (I) reportInf();
+    state = 'pause'; Sound.music(false); const I = inf(); if (I) reportInf();
     show(`<div class="panel"><h2>Paused</h2><div class="menu"><button data-a="r">Resume</button>${I ? '' : '<button data-a="t">Restart from save point</button>'}<button data-a="h">How to play</button><button data-a="o">Options</button><button data-a="q">Quit to menu <small>${I ? 'your place is kept' : 'keeps your last save'}</small></button>${I ? '' : '<button data-a="e">End run <small>and write your score</small></button>'}</div></div>`,
       { r: resume, t: () => start(store.get('save', null)), h: () => help(pause), o: () => options(pause), q: () => I ? quitInf() : menu(), e: endRun }, 'dim', resume);
   }
@@ -261,7 +263,7 @@
     if (S.signed) return list(S.rid); sign('i', m, S.rid, list);
   }
   function gameOver() {
-    state = 'over'; Sound.music(false); Sound.roll(0); Sound.play('over'); const s = store.get('save', fresh());
+    state = 'over'; Sound.music(false); Sound.play('over'); const s = store.get('save', fresh());
     show(`<div class="panel"><h2>Wiped out!</h2><p>Score ${Math.round(S.score)}, level ${W.level}.${s.score > 0 ? `<br>Your last save has ${s.score} points. Retrying costs up to 500 of them.` : ''}</p><div class="menu"><button data-a="t">Retry from save point</button><button data-a="e">End run <small>and write your score</small></button></div></div>`,
       { t: () => start(Object.assign({}, s, { score: Math.max(0, s.score - 500), hearts: MAX_HEARTS })), e: endRun });
   }
@@ -275,7 +277,8 @@
     if (state !== 'play' && state !== 'dying' && state !== 'menu' && state !== 'camp') return;
     // whole steps of fixed length; rounding to the nearest keeps every 60 Hz frame at exactly two
     clock += dt; acc = Math.min(acc + dt, 0.1); const n = Math.max(0, Math.round(acc / TICK)); acc -= n * TICK;
-    for (let i = 0; i < n && state !== 'over'; i++) W.update(TICK, state === 'menu' ? null : [state === 'play' ? readInput(i === 0) : noInput()]);
+    for (let i = 0; i < n && state !== 'over'; i++) { for (const r of W.riders) { r.px = r.x; r.py = r.y; } W.update(TICK, state === 'menu' ? null : [state === 'play' ? readInput(i === 0) : noInput()]); }
+    between = clamp(acc / TICK + 0.5, 0, 1);
     const P = W.player;
     if (state === 'play') {
       S.score += Math.max(0, P.x - S.dist) / 12; S.dist = P.x; S.level = W.level; if (P.grind && P.bal > 0.6) S.score += 60 * dt;
@@ -285,9 +288,8 @@
     if (state === 'dying' && (overT -= dt) <= 0) gameOver();
     if (state === 'camp' && !talk && W.camp && W.camp.t > 2) { const r = W.order[Math.floor(Math.random() * W.order.length)]; if (r && !r.human) speak(r, LINES[r.kind][r.place < P.place ? 0 : 1], 3); }
     if (talk && ((talk.d -= dt) <= 0 || talk.r.x < cam - 40)) talk = null;
-    if (state === 'play' || state === 'dying') Sound.roll(W.count > 0 || P.tumble > 0 || P.climb ? 0 : P.grind ? 0.12 : P.ground && P.mode === 'road' ? 0.2 : 0);
     Bg.step(dt, W.level);
-    const want = state === 'camp' ? P.x - (W.camp ? W.levels.find(L => L.n === W.camp.n).x1 - (PHONE ? 70 : -35) : cam) : P.leap > 0 ? LEAD + 140 : LEAD; lead = lerp(lead, want, Math.min(1, dt * 2.5)); cam = snap(P.x - lead);
+    const want = state === 'camp' ? P.x - (W.camp ? W.levels.find(L => L.n === W.camp.n).x1 - (PHONE ? 70 : -35) : cam) : P.leap > 0 ? LEAD + 140 : LEAD; lead = lerp(lead, want, Math.min(1, dt * 2.5)); cam = snap(rx(P) - lead);
     if (P.leap > 0) puff(P.x - 30, sy(P) - 10, 2, Math.random() < 0.5 ? '#8ff0ff' : '#ffffff', 130);
     for (const r of W.riders) if (r.grind && Math.random() < 0.4 && r.x > cam && r.x < cam + VW) parts.push({ x: r.x - 14, y: sy(r), vx: -80 - Math.random() * 160, vy: -Math.random() * 150, t: 0.3, s: 0.4, col: '#ffd76a' });
     let j = 0; for (const q of parts) { q.t -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 520 * dt; if (q.t > 0) parts[j++] = q; } parts.length = j;
@@ -299,7 +301,7 @@
 
   /* ---------- drawing ---------- */
   function rider(r) {
-    const x = r.x - cam, y = sy(r); if (x < -120 || x > VW + 120) return;
+    const x = rx(r) - cam, y = sy(r); if (x < -120 || x > VW + 120) return;
     const base = lerp(GY + r.lane, GY - BANK_H + 5, r.depth), k = Math.max(0.3, 1 - (base - y) / 260); if (!r.climb) put(c, OB.shadow, x, base + 1, 0.84 * k, 0.7 * k);
     if (r.leap > 0) { c.fillStyle = 'rgba(110,225,255,.45)'; for (let i = 0; i < 5; i++) c.fillRect(x - 130 - 40 * Math.sin(r.t * 30 + i * 2), y - 18 - i * 17, 106, 6 - i); }
     if (r.human && r.draft && r.ground && state === 'play') { c.fillStyle = 'rgba(255,255,255,.55)'; for (let i = 0; i < 4; i++) { const q = mod(r.t * 2.6 + i * 0.27, 1); c.fillRect(x + 66 - q * 150, y - 16 - i * 22, 46, 2.4); } }
@@ -309,7 +311,7 @@
     if (r.human && r.grind) meter(r, x, y);
   }
   /* Somebody behind has thrown at you: say so while there is time to jump. */
-  function warning() { const P = W.player; if (state !== 'play' || P.y > 60) return; for (const s of W.shots) if (s.to === P && s.dir > 0 && s.x < P.x && P.x - s.x < 620) { keycap(c, KN.jump, P.x - cam, sy(P) - 122, P.x - s.x < 260, clock); label(c, '!', Math.max(26, s.x - cam), GY - 96, 40, '#ff8f7a'); return; } }
+  function warning() { const P = W.player; if (state !== 'play' || P.y > 60) return; for (const s of W.shots) if (s.to === P && s.dir > 0 && s.x < P.x && P.x - s.x < 620) { keycap(c, KN.jump, rx(P) - cam, sy(P) - 122, P.x - s.x < 260, clock); label(c, '!', Math.max(26, s.x - cam), GY - 96, 40, '#ff8f7a'); return; } }
   /* Rail balance: keep the marker in the green, steer against the lean. */
   function meter(r, x, y) {
     const w = 128, yy = y - 134, a = Math.abs(r.lean); c.fillStyle = 'rgba(16,26,52,.82)'; c.fillRect(x - w / 2 - 4, yy, w + 8, 18); c.fillStyle = '#e5484d'; c.fillRect(x - w / 2, yy + 4, w, 10); c.fillStyle = '#ffd34d'; c.fillRect(x - w * 0.35, yy + 4, w * 0.7, 10); c.fillStyle = '#5fd07c'; c.fillRect(x - w * 0.17, yy + 4, w * 0.34, 10);
@@ -317,10 +319,10 @@
   }
   function hints() {
     const P = W.player; if (state !== 'play' || P.tumble > 0 || P.leap > 0) return;
-    if (P.climb) { const o = P.climb, stop = o.peek && P.ch < o.peek.y && P.ch + CLIMB_STEP * 1.5 > o.peek.y - 92 && peekOut(o, W.time) > 0; if (stop) label(c, 'WAIT!', P.x - cam, sy(P) - 122, 24, '#ffb3a8'); else keycap(c, KN.up, P.x - cam, sy(P) - 122, true, clock); return; }
+    if (P.climb) { const o = P.climb, stop = o.peek && P.ch < o.peek.y && P.ch + CLIMB_STEP * 1.5 > o.peek.y - 92 && peekOut(o, W.time) > 0; if (stop) label(c, 'WAIT!', rx(P) - cam, sy(P) - 122, 24, '#ffb3a8'); else keycap(c, KN.up, rx(P) - cam, sy(P) - 122, true, clock); return; }
     if (opt.hints === 'off') return; const know = t => opt.hints === 'auto' && (seen[t] || 0) >= 5, J = P.v * HALF_AIR, key = (t, x, y, hot) => keycap(c, t, x, y, hot, clock);
     if (P.mode === 'bank') {
-      for (const o of W.near(P.x - 30, P.x + 30)) if (o.type === 'tunnel') { for (const b of o.bank) { const d = b.x + b.w / 2 - P.x; if (!know('bank') && !P.ghost.has(b) && d > -20 && d < 800) key(KN.jump, b.x + b.w / 2 - cam, GY - BANK_H - b.h - 40, d < J * 1.3); } if (P.x > o.x + o.w - P.v * 0.3) key(KN.up, P.x - cam, sy(P) - 124, P.x > o.x + o.w); else key(KN.up, o.x + o.w + 60 - cam, GY - BANK_H - 60, false); } return;
+      for (const o of W.near(P.x - 30, P.x + 30)) if (o.type === 'tunnel') { for (const b of o.bank) { const d = b.x + b.w / 2 - P.x; if (!know('bank') && !P.ghost.has(b) && d > -20 && d < 800) key(KN.jump, b.x + b.w / 2 - cam, GY - BANK_H - b.h - 40, d < J * 1.3); } if (P.x > o.x + o.w - P.v * 0.3) key(KN.up, rx(P) - cam, sy(P) - 124, P.x > o.x + o.w); else key(KN.up, o.x + o.w + 60 - cam, GY - BANK_H - 60, false); } return;
     }
     for (const o of W.near(P.x + 5, P.x + 950)) {
       if (o.type === 'rail' && o.perch && P.grind === o) { const d = o.x + o.perch - P.x; if (d > -10) key(KN.jump, o.x + o.perch - cam, GY - o.h - 76, d < P.v * 0.42); continue; }
@@ -373,37 +375,37 @@
     for (const L of W.levels) if (on(L.x1, 200)) put(c, arch(L.n <= LAST ? 'GOAL' : `ZONE ${L.n + 1 - LAST}`, true), L.x1 - cam, GY);
     Bg.front(c, cam);
     for (const o of obs) if (o.type === 'stoat' && o.z >= 0.3) stoatAt(c, o, o.bx - cam, time);
-    Bg.tint(c); const fall = Bg.fall, n = Math.min(flake.length, (PHONE ? 22 : 60) + fall * (PHONE ? 15 : 28)); for (let i = 0; i < n; i++) { const f = flake[i]; put(c, OB.flake, f.x + Math.sin(clock * 1.5 + f.p) * 9, f.y, f.s, f.s); }
-    if (fall > 1.6) { c.fillStyle = `rgba(228,236,244,${(fall - 1.6) * 0.13})`; c.fillRect(0, 0, VW, VH + OY); }
+    Bg.tint(c); const fall = Bg.fall, n = Math.min(flake.length, (PHONE ? 10 : 60) + fall * (PHONE ? 7 : 28)); for (let i = 0; i < n; i++) { const f = flake[i]; put(c, OB.flake, f.x + Math.sin(clock * 1.5 + f.p) * 9, f.y, f.s, f.s); }
+    if (fall > 1.6 && !PHONE) { c.fillStyle = `rgba(228,236,244,${(fall - 1.6) * 0.13})`; c.fillRect(0, 0, VW, VH + OY); }
     if (talk && on(talk.r.x, 40)) bubble(c, talk.t, clamp(talk.r.x - cam, 130, VW - 140), sy(talk.r) - 122);
     if (state === 'menu') return;
     c.setTransform(RS, 0, 0, RS, 0, 0); c.translate(0, -OY); hints(); warning();
     for (const q of pops) { c.globalAlpha = Math.min(1, q.t * 2.5); label(c, q.txt, clamp(q.x - cam, 170, VW - 220), q.y, 22, q.col); } c.globalAlpha = 1; c.translate(0, OY);
-    if ((hudT -= dt) <= 0 || state === 'camp') { if (hudT <= 0) hud(); if (hudT <= 0) hudT = 0.12; }
+    if ((hudT -= dt) <= 0 || state === 'camp') { if (hudT <= 0) hud(); if (hudT <= 0) hudT = PHONE ? 0.2 : 0.12; }
     if (W.count > 0 && state === 'play') label(c, String(Math.ceil(W.count / 0.8)), VW / 2, 400, 130, '#fff');
     if (banner && !(W.count > 0 && banner.m < 1)) { const a = clamp(Math.min(banner.d * 3, (banner.m - banner.d) * 5 + 0.05), 0, 1); c.globalAlpha = a; label(c, banner.t, VW / 2, 206, 52, '#fff'); if (banner.sub) label(c, banner.sub, VW / 2, 242, 23, '#ffe9b0'); c.globalAlpha = 1; }
   }
 
   /* ---------- screen size and speed ---------- */
-  let quality = 1, ema = 16, judged = 0, before = 0;
+  let quality = 1, gap = PHONE ? 9.5 : 0, ema = 16, judged = 0, before = 0;
   function resize() {
     const st = $('#stage'), w = st.clientWidth, h = st.clientHeight, d = Math.min(devicePixelRatio || 1, 2), old = VW; if (!w || !h) return;
     if (PHONE) VW = Math.round(clamp(VH * w / h, 1080, 1750));
-    const H = Math.round(clamp(h * d, 360, PHONE ? 720 : 1080) * quality), Wd = Math.round(H * VW / VH); if (cv.height !== H || cv.width !== Wd) { cv.height = H; cv.width = Wd; } RS = H / VH;
-    const hh = Math.round(Math.min(h * d, 1080) * HUD_H / VH), hw = Math.round(hh * VW / HUD_H); if (hv.height !== hh || hv.width !== hw) { hv.height = hh; hv.width = hw; } hudT = 0;
+    const H = Math.round(clamp(h * d, 360, PHONE ? 540 : 1080) * quality), Wd = Math.round(H * VW / VH); if (cv.height !== H || cv.width !== Wd) { cv.height = H; cv.width = Wd; } RS = H / VH;
+    const hh = Math.round(Math.min(h * d, PHONE ? 780 : 1080) * HUD_H / VH), hw = Math.round(hh * VW / HUD_H); if (hv.height !== hh || hv.width !== hw) { hv.height = hh; hv.width = hw; } hudT = 0;
     if (old !== VW && W) Bg.reset();
   }
   addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 250));
-  /* Slow phone? Draw fewer pixels. If that does not help (power saving caps the frame rate), go back and stop trying. */
-  function watch(ms) { ema += (ms - ema) * 0.03; if (state !== 'play' || quality === 0 || (judged += ms) < 3500) return; judged = 0; if (before) { if (ema > before * 0.88) { quality = Math.min(1, quality / 0.8); before = -1; resize(); } else before = 0; } if (before === 0 && ema > 21 && quality > 0.6) { before = ema; quality *= 0.8; resize(); } }
+  /* Slow phone? Draw fewer pixels. If that does not help, go back, and settle for an even 30 pictures a second. */
+  function watch(ms) { ema += (ms - ema) * 0.03; if (state !== 'play' || gap > 20 || (judged += ms) < 3500) return; judged = 0; if (before) { if (ema > before * 0.88) { quality = Math.min(1, quality / 0.8); before = 0; gap = PHONE ? 30 : 21; resize(); return; } else before = 0; } if (before === 0 && ema > 21 && quality > 0.65) { before = ema; quality *= 0.8; resize(); } else if (before === 0 && ema > 24 && quality <= 0.65 && PHONE) gap = 30; }
 
   buildSprites(); buildObstacles(); Bg.init(); resize(); saveOpt(); demo(); menu(); Online.sync();
   S.rivals = null; let last = performance.now(), manual = false;
   function frame(now) {
-    requestAnimationFrame(frame); const ms = now - last; if (PHONE && ms < (state === 'menu' ? 30 : 10.5)) return;     // 60 a second is plenty; the menu gets 30
+    requestAnimationFrame(frame); const ms = now - last; if (PHONE && ms < (state === 'menu' ? 30 : gap)) return;     // 60 a second is plenty; the menu gets 30
     last = now; if (manual || state === 'pause' || state === 'over') return; const dt = Math.min(0.05, ms / 1000); if (dt > 0) tick(dt); render(dt); if (ms < 200) watch(ms);
   }
   requestAnimationFrame(frame);
   // Small hook for automated checks.
-  window.FW = { get W() { return W; }, get S() { return S; }, get state() { return state; }, get down() { return [...down]; }, get perf() { return { ema, quality, w: cv.width, h: cv.height }; }, start, menu, metres, step(sec, ai) { manual = true; for (let t = 0; t < sec && (state === 'play' || state === 'dying' || state === 'camp'); t += 1 / 60) { if (ai) { const i = W.think(W.player); down.clear(); edge.clear(); down.add('Space'); for (const [k, v] of [['jump', i.jump || i.q], ['w', i.w]]) if (v) edge.add(k); if (i.duck) down.add('KeyS'); if (i.left) down.add('KeyA'); if (i.right) down.add('KeyD'); if (i.f) edge.add('f'); } tick(1 / 60); } hudT = 0; render(0.01); }, live() { manual = false; down.clear(); last = performance.now(); } };
+  window.FW = { get W() { return W; }, get S() { return S; }, get state() { return state; }, get down() { return [...down]; }, get perf() { return { ema, quality, gap, w: cv.width, h: cv.height }; }, start, menu, metres, step(sec, ai) { manual = true; for (let t = 0; t < sec && (state === 'play' || state === 'dying' || state === 'camp'); t += 1 / 60) { if (ai) { const i = W.think(W.player); down.clear(); edge.clear(); down.add('Space'); for (const [k, v] of [['jump', i.jump || i.q], ['w', i.w]]) if (v) edge.add(k); if (i.duck) down.add('KeyS'); if (i.left) down.add('KeyA'); if (i.right) down.add('KeyD'); if (i.f) edge.add('f'); } tick(1 / 60); } hudT = 0; render(0.01); }, live() { manual = false; down.clear(); last = performance.now(); } };
 })();
