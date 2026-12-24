@@ -21,12 +21,12 @@ const STAND_H = 88, DUCK_H = 52, RAIL_H = 46, CLEAR_H = 60, BANK_H = 105;
 const MAX_HEARTS = 3, SAVES_PER_LEVEL = 3, ACORNS_PER_HEART = 40;
 const BALL_V = -160;
 const PHONE = typeof window !== 'undefined' && !!window.PHONE;
-const KN = PHONE ? { jump: 'JUMP', duck: 'DUCK', up: 'UP', brake: 'BRAKE' } : { jump: 'SPACE', duck: 'S', up: 'W', brake: 'A' };
+const KN = PHONE ? { jump: 'JUMP', duck: 'DUCK', up: 'UP', brake: '◀ BRAKE', left: '◀', right: '▶' } : { jump: 'SPACE', duck: 'S', up: 'W', brake: 'A', left: 'A', right: 'D' };
 
 /* Five short levels, then endless infinity zones (level 6 and up). */
 const LAST = 5, PX_PER_M = 40;
-const SPEEDS = [330, 370, 415, 465, 520], DURS = [45, 55, 65, 80, 95], SAVES = [1, 1, 2, 2, 3];
-const baseSpeed = n => n <= LAST ? SPEEDS[n - 1] : Math.min(400 + 22 * (n - LAST - 1), 720);
+const SPEEDS = [345, 395, 450, 505, 560], DURS = [55, 65, 75, 90, 100], SAVES = [1, 1, 2, 2, 3];
+const baseSpeed = n => n <= LAST ? SPEEDS[n - 1] : Math.min(440 + 24 * (n - LAST - 1), 760);
 const levelDur = n => n <= LAST ? DURS[n - 1] : 60;
 const savesIn = n => n <= LAST ? SAVES[n - 1] : 1;
 const levelLen = n => Math.round(baseSpeed(n) * levelDur(n));
@@ -36,12 +36,20 @@ const LEVEL_NAMES = ['Pine Road', 'Pink Dusk Pass', 'Aurora Highway', 'Blizzard 
 const levelName = n => n > LAST ? 'Infinity zone ' + (n - LAST) : LEVEL_NAMES[n - 1];
 
 /* What the player has to do for each obstacle (used for hints + help). */
-const ACTION = { snow: KN.jump, gap: KN.jump, icicle: KN.jump, ball: KN.jump, stoat: KN.brake, rail: KN.jump, high: KN.duck, swing: KN.duck, tunnel: KN.up, ice: 'HANDS OFF', ramp: null };
+const ACTION = { snow: KN.jump, gap: KN.jump, icicle: KN.jump, ball: KN.jump, stoat: KN.brake, rail: KN.jump, high: KN.duck, swing: KN.duck, tunnel: KN.up, climb: KN.up, hole: KN.jump, fort: KN.jump, ice: 'HANDS OFF', ramp: null };
 /* The stoat: sits in the road, darts to one side, comes back. z is -1 (far edge) .. 1 (near edge). */
 function stoatZ(o, time) { const c = time / o.per + o.ph, k = Math.floor(c), u = c - k, side = k % 2 ? 1 : -1, e = t => t * t * (3 - 2 * t); return u < 0.36 ? 0 : u < 0.44 ? side * e((u - 0.36) / 0.08) : u < 0.9 ? side : side * (1 - e((u - 0.9) / 0.1)); }
 const stoatBlocks = (o, time) => Math.abs(stoatZ(o, time)) < 0.55;
 /* Would a rider at this distance and speed meet the stoat? */
 function stoatMeets(o, d, v, time) { const a = (d - 62) / v, b = (d + 62) / v; for (let t = Math.max(0, a - 0.12); t <= b + 0.12; t += 0.05) if (stoatBlocks(o, time + t)) return true; return false; }
+
+/* The stoat living in a Christmas tree: out of the branches for part of its cycle. */
+const peekOut = (o, time) => { if (!o.peek) return 0; const u = (time / o.peek.per + o.peek.ph) % 1; return u < 0.4 ? Math.min(1, u / 0.06, (0.4 - u) / 0.06) : 0; };
+/* Room to get past it if you start pulling now? */
+const peekClear = (o, time) => { for (let t = 0; t < 0.95; t += 0.1) if (peekOut(o, time + t) > 0.5) return false; return true; };
+const CLIMB_STEP = 34, SLIP = { tree: 16, pile: 9, ice: 52 };
+const CLIMB_NAME = { tree: 'Christmas tree', pile: 'Log pile', ice: 'Ice wall' };
+const TRICKS = [['flip', 'Kickflip', 40], ['spin', '360 spin', 50], ['grab', 'Board grab', 40], ['back', 'Backflip', 70]];
 
 /* ---------- level generator (deterministic per level number) ---------- */
 function genLevel(n) {
@@ -50,34 +58,59 @@ function genLevel(n) {
   const obs = [], acorns = [], saves = [];
   for (let i = 1; i <= savesIn(n); i++) saves.push({ x: Math.round(x0 + len * i / (savesIn(n) + 1)), idx: i, level: n });
 
-  const queue = { 1: ['snow', 'snow', 'high', 'rail', 'stoat', 'snow', 'high', 'rail', 'stoat'], 2: ['tunnel', 'snow', 'ramp', 'stoat', 'gap', 'rail', 'gap', 'high'], 3: ['ice', 'icicle', 'stoat', 'icicle', 'tunnel'], 4: ['ball', 'high', 'swing', 'snow', 'ball', 'stoat'] }[n] || [];
-  const pool = [['snow', 5], ['rail', 4], ['high', 4], ['stoat', 3]];
-  if (n >= 2) pool.push(['tunnel', 2], ['ramp', 1.5], ['gap', 3]);
-  if (n >= 3) pool.push(['ice', 1.5], ['icicle', 3]);
-  if (n >= 4) pool.push(['ball', 3], ['swing', 2.5]);
+  const queue = ({
+    1: ['snow', 'high', 'snow', 'rail', 'hole', 'stoat', 'climb:tree', 'high', 'snow', 'rail', 'hole'],
+    2: ['gap', 'climb:pile', 'tunnel', 'rail:perch', 'ramp', 'stoat', 'gap', 'hole', 'high', 'climb:tree'],
+    3: ['fort', 'icicle', 'ice', 'climb:peek', 'fort', 'rail:perch', 'icicle', 'stoat', 'tunnel'],
+    4: ['ball', 'climb:ice', 'swing', 'sled', 'high', 'rail:perch', 'fort', 'climb:peek', 'ball', 'stoat'],
+    5: ['sled', 'gap', '+gap', '+gap', 'climb:ice', 'swing', 'rail:perch', 'high', '+snow'],
+  }[n] || []).slice();
+  const pool = [['snow', 4], ['rail', 4], ['high', 3.5], ['stoat', 2.5], ['hole', 3], ['climb', 2.5]];
+  if (n >= 2) pool.push(['tunnel', 1.8], ['ramp', 1.4], ['gap', 3]);
+  if (n >= 3) pool.push(['ice', 1.3], ['icicle', 2.5], ['fort', 3]);
+  if (n >= 4) pool.push(['ball', 2], ['sled', 2], ['swing', 2.2]);
+  // short tight series: "+" means close behind the one before
+  const COMBOS = [['snow', '+high'], ['high', '+snow'], ['hole', '+hole'], ['snow', '+snow', '+high'], ['gap', '+gap', '+gap'], ['high', '+gap'], ['hole', '+high', '+hole']];
   const total = pool.reduce((s, p) => s + p[1], 0);
 
   const line = (a, b, y, bank) => { for (let x = a; x <= b; x += 62) acorns.push({ x, y, bank: !!bank }); };
   const arc = (cx, h) => { for (let k = -2; k <= 2; k++) acorns.push({ x: cx + k * v * 0.13, y: h - k * k * 13 }); };
 
-  let x = x0 + v * 4, last = '';
+  let x = x0 + v * 4, last = '', tightBy = 0;
   while (true) {
-    const p = (x - x0) / len, d = n > LAST ? Math.min(1, 0.3 + 0.07 * (n - LAST - 1 + p)) : (n - 1 + p) / 7;
-    let type = queue.shift();
-    if (!type) {
+    const p = (x - x0) / len, d = n > LAST ? Math.min(1, 0.45 + 0.08 * (n - LAST - 1 + p)) : (n - 1 + p) / 5.5;
+    if (!queue.length && n >= 2 && rnd() < 0.1 + 0.25 * d) queue.push(...COMBOS[Math.floor(rnd() * (n > 2 ? COMBOS.length : 3))]);
+    let raw = queue.shift(), type = raw, tight = false, sub = '';
+    if (type) { if (type[0] === '+') { tight = true; type = type.slice(1); } [type, sub = ''] = type.split(':'); }
+    else {
       do { let r = rnd() * total; for (const q of pool) { r -= q[1]; if (r <= 0) { type = q[0]; break; } } type = type || 'snow'; }
-      while (type === last && (type === 'tunnel' || type === 'ramp' || type === 'ice' || rnd() < 0.6));
+      while (type === last && (type === 'tunnel' || type === 'ramp' || type === 'ice' || type === 'climb' || rnd() < 0.6));
+      raw = type;
     }
+    const sled = type === 'sled'; if (sled) type = 'ball';
     const o = { type, x, w: 60, h: 50, ph: R(0, 6.28), seed: Math.floor(rnd() * 1e6) };
     let after = 0;
-    if (type === 'snow') { o.w = R(90, 115) + 60 * d; o.h = R(42, 54) + 22 * d; if (rnd() < 0.5) arc(x + o.w / 2, 150); }
-    else if (type === 'rail') { o.w = v * R(1.4, 2.2 + d); o.h = RAIL_H; line(x + v * 0.4, x + o.w - 60, RAIL_H + 34); }
+    if (tight && x > x0 + v * 5) x -= v * tightBy;
+    o.x = x;
+    if (type === 'snow') { o.skin = Math.floor(rnd() * 3); o.w = R(90, 115) + 60 * d; o.h = R(42, 54) + 22 * d; if (rnd() < 0.5) arc(x + o.w / 2, 150); }
+    else if (type === 'rail') {
+      o.w = v * R(1.8 + d * 0.5, 2.7 + 2 * d); o.h = RAIL_H; line(x + v * 0.4, x + o.w - 60, RAIL_H + 34);
+      if ((sub === 'perch' || n >= 2 && rnd() < 0.2 + 0.35 * d) && o.w > v * 1.7) { o.perch = Math.round(v * R(1.15, 1.35)); for (let k = acorns.length - 1; k >= 0; k--) if (Math.abs(acorns[k].x - x - o.perch) < v * 0.3) acorns.splice(k, 1); }
+    }
+    else if (type === 'climb') {
+      const c = sub === 'peek' ? 'tree' : sub || (n < 3 ? ['tree', 'pile'] : ['tree', 'tree', 'pile', 'ice'])[Math.floor(rnd() * (n < 3 ? 2 : 4))];
+      o.skin = c; o.w = { tree: 210, pile: 220, ice: 170 }[c]; o.h = Math.round({ tree: 215, pile: 150, ice: 175 }[c] + 75 * d); o.lead = v * 1.0; after = 0.75;
+      if (sub === 'peek' || c === 'tree' && n >= 3 && rnd() < 0.55) o.peek = { y: Math.round(o.h * 0.62), per: R(2.2, 2.6), ph: rnd() };
+      for (let k = 1; k < 5; k++) acorns.push({ x: x + o.w * (0.55 + k * 0.32), y: o.h + 40 - k * k * 7 });
+    }
+    else if (type === 'hole') { o.w = 64; o.h = 54; o.up = 0; if (rnd() < 0.4) arc(x + 32, 150); }
+    else if (type === 'fort') { x += 420; o.x = x; o.w = 44; o.h = 44; o.fx = x; o.high = rnd() < 0.5; o.bx = x + 22; o.by = 100; o.vx = 0; o.state = 0; o.t = 0; o.rot = 0; }
     else if (type === 'high') { o.w = rnd() < 0.5 - 0.2 * d ? 44 : v * R(0.35, 0.6 + 0.6 * d); if (o.w > 120) line(x + 30, x + o.w - 20, 24); }
     else if (type === 'stoat') { x += v * 0.45; o.x = x; o.w = 84; o.h = 84; o.per = lerp(3.2, 2.7, d); o.ph = R(0, 2); o.bx = x + 42; o.vx = 0; o.z = 0; }
     else if (type === 'gap') { o.w = v * R(0.24, 0.3 + 0.1 * d); arc(x + o.w / 2, 150); }
     else if (type === 'ice') { o.w = v * R(0.9, 1.5); line(x + 80, x + o.w - 40, 24); after = 0.3; }
     else if (type === 'icicle') { o.w = 34; o.h = 58; o.state = 0; o.t = 0; o.y = 330; }
-    else if (type === 'ball') { x += 360; o.x = x; o.w = 74; o.h = 66; o.bx = x + 37; o.vx = 0; o.rot = 0; }
+    else if (type === 'ball') { x += 360; o.x = x; o.w = 74; o.h = 66; o.bx = x + 37; o.vx = 0; o.rot = 0; o.sled = sled; }
     else if (type === 'swing') { o.w = 460; o.cx = x + 230; o.om = R(1.7, 2.1) + 0.5 * d; o.bx = o.cx; o.by = CLEAR_H; }
     else if (type === 'ramp') { o.w = 130; o.h = 44; for (let k = 0; k < 7; k++) { const t = 0.12 + k * 0.1; acorns.push({ x: x + o.w + t * v, y: 44 + 860 * t - GRAV / 2 * t * t + 30 }); } after = 1.1; }
     else if (type === 'tunnel') {
@@ -99,47 +132,65 @@ function genLevel(n) {
     if (end + v * after > x1 - v * 3.5) { for (let i = acorns.length - 1; i >= 0; i--) if (acorns[i].x >= x - v * 0.3) acorns.splice(i, 1); break; }
     if (hit) {
       for (let i = acorns.length - 1; i >= 0; i--) if (acorns[i].x >= x - v * 0.3) acorns.splice(i, 1);
-      queue.unshift(type); x = hit.x + v * 1.4; continue;
+      queue.unshift(raw); tightBy = 0; x = hit.x + v * 1.4; continue;
     }
     obs.push(o); last = type;
-    const gap = Math.max(0.95, lerp(2.1, 1.05, d) + R(-0.25, 0.45)) + after;
+    const gap = Math.max(0.9, lerp(1.85, 0.95, d) + R(-0.25, 0.4)) + after;
+    tightBy = after || type === 'rail' ? 0 : Math.max(0, gap - 0.78);
     if (gap > 1.7 && rnd() < 0.5 && !after) line(end + v * 0.65, end + v * 0.65 + 190, 26);
     x = end + v * gap;
   }
+  obs.sort((a, b) => a.x - b.x);
   return { n, x0, x1, v, obs, acorns, saves };
 }
 
 /* ---------- riders ---------- */
-const BOTS = [
-  { kind: 'fox', name: 'Repo', lane: -17, pace: 0.022 },
-  { kind: 'moose', name: 'Hirvi', lane: -9, pace: -0.012 },
-  { kind: 'hare', name: 'Pupu', lane: 10, pace: 0.034 },
-  { kind: 'bear', name: 'Otso', lane: 18, pace: 0.004 },
-];
+const CAST = { human: 'Kid', fox: 'Repo', moose: 'Hirvi', hare: 'Pupu', bear: 'Otso', squirrel: 'Kurre', owl: 'Pöllö', elf: 'Tonttu' };
+const SLOTS = [{ lane: -17, pace: 0.022 }, { lane: -9, pace: -0.012 }, { lane: 10, pace: 0.034 }, { lane: 18, pace: 0.004 }];
+const CUP = [10, 7, 5, 3, 1];             // Forest Cup points by finishing order
+/* Four rivals: anyone the player did not pick. They stay the same for the whole run. */
+function pickBots(who, keep) { if (Array.isArray(keep) && keep.length === 4 && keep.every(k => CAST[k])) return SLOTS.map((s, i) => ({ ...s, kind: keep[i], name: CAST[keep[i]] })); const l = Object.keys(CAST).filter(k => k !== who); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return SLOTS.map((s, i) => ({ ...s, kind: l[i], name: CAST[l[i]] })); }
 function makeRider(o) {
-  return Object.assign({ x: 0, y: 0, vy: 0, v: 0, lane: 0, mode: 'road', depth: 0, duck: 0, grind: null, bal: 1, assist: null, qbuf: null, wbuf: null, jbuf: 0,
+  return Object.assign({ x: 0, y: 0, vy: 0, v: 0, lane: 0, mode: 'road', depth: 0, duck: 0, place: 0, home: 0, rest: false, en: 1, tired: false, push: false, draft: false, grind: null, bal: 1, lean: 0, leanV: 0, gt: 0, climb: null, ch: 0, chT: 0, tapT: 0, tk: 0, auto: 0, assist: null, qbuf: null, wbuf: null, jbuf: 0,
     tumble: 0, inv: 0, leap: 0, leapT: 1, ghost: new Set(), plan: new Map(), ground: true, ice: false, ramp: null, trick: 0, tricks: 0, t: Math.random() * 9, slide: 0, spin: 0 }, o);
 }
 const noInput = () => ({ jump: false, hold: false, duck: false, q: false, w: false, e: false, left: false, right: false });
 
 class World {
   /* ev(name, data) receives everything the UI / audio cares about. */
-  constructor(level, cp, ev) {
-    this.ev = ev || (() => {});
+  constructor(level, cp, ev, who, rivals) {
+    this.order = []; this.camp = null;
+    this.ev = ev || (() => {}); 
     this.levels = []; this.time = 0; this.level = level; this.cp = cp;
     this.addLevel(level);
-    const L = this.levels[0], sx = cp ? L.saves[cp - 1].x : L.x0 + 60;
+    const L = this.levels[0], sx = cp ? L.saves[cp - 1].x : L.x0 + (level > 1 && level <= LAST ? 400 : 60);
     L.saves.forEach(s => { s.hit = s.idx <= cp; });
-    this.player = makeRider({ kind: 'human', name: 'You', x: sx, human: true });
-    this.bots = BOTS.map((b, i) => makeRider({ ...b, x: sx + [150, 70, 215, -55][i] }));
+    this.player = makeRider({ kind: who || 'human', name: 'You', x: sx, human: true });
+    this.bots = pickBots(who || 'human', rivals).map((b, i) => makeRider({ ...b, x: sx + [150, 70, 215, -55][i] }));
     this.riders = [this.player, ...this.bots];
     this.count = 2.4;
   }
   addLevel(n) { this.levels.push(genLevel(n)); if (this.levels.length > 3) this.levels.shift(); }
   levelAt(x) { for (const L of this.levels) if (x < L.x1) return L; return this.levels[this.levels.length - 1]; }
   cur() { return this.levels.find(L => L.n === this.level); }
-  rank(r) { return 1 + this.riders.filter(q => q !== r && q.x > r.x).length; }
-  *near(a, b) { for (const L of this.levels) { if (L.x1 < a || L.x0 > b) continue; for (const o of L.obs) if (o.x - (o.lead || 0) < b && o.x + o.w + (o.tail || 0) > a) yield o; } }
+  rank(r) { if (r.place) return r.place; let n = 1 + this.order.length; for (const q of this.riders) if (q !== r && !q.place && q.x > r.x) n++; return n; }
+  /* Rest area behind the finish line. Riders stop by the fire in the order they came; the winner stands furthest ahead. */
+  arrive(r) { this.order.push(r); r.place = this.order.length; r.home = this.cur().x1 + 200 + (5 - r.place) * 88; this.ev('arrive', r); }
+  campStep(r, dt) {
+    r.t += dt; r.climb = r.grind = r.assist = r.qbuf = r.wbuf = null; r.mode = 'road'; r.depth = Math.max(0, r.depth - dt / 0.28); r.duck = 0; r.trick = 0; r.ice = false; r.inv = 0; r.ramp = null;
+    if (r.y > 0 || r.vy > 0) { r.vy -= GRAV * dt; r.y = Math.max(0, r.y + r.vy * dt); if (!r.y) r.vy = 0; } r.ground = r.y === 0;
+    const d = r.home - r.x; r.v = Math.abs(d) < 3 ? 0 : clamp(d * 2.4, -260, 620); r.x += r.v * dt; r.rest = Math.abs(d) < 26 && r.ground;
+  }
+  leaveCamp() {
+    for (const r of [...this.riders].sort((a, b) => b.x - a.x)) if (!r.place) { this.arrive(r); r.x = r.home; }
+    for (const r of this.riders) { r.x = r.home; r.place = 0; r.rest = false; r.v = 0; r.y = r.vy = r.tumble = r.leap = r.depth = 0; r.mode = 'road'; r.climb = r.grind = r.wall = null; r.ground = true; r.ghost.clear(); r.plan.clear(); }
+    this.order = []; this.camp = null; this.level++; this.cp = 0; this.count = 2.4; this.player.en = 1;
+  }
+near(a, b) {
+    const out = [];
+    for (const L of this.levels) { if (L.x1 < a || L.x0 > b) continue; const l = L.obs; for (let i = 0; i < l.length; i++) { const o = l[i]; if (o.x - (o.lead || 0) < b && o.x + o.w + (o.tail || 0) > a) out.push(o); } }
+    return out;
+  }
 
   update(dt, input) {
     this.time += dt;
@@ -151,15 +202,22 @@ class World {
     const P = this.player;
     if (P.x > this.levels[this.levels.length - 1].x1 - 7000) this.addLevel(this.levels[this.levels.length - 1].n + 1);
     this.moveObstacles(dt);
-    for (const r of this.riders) this.step(r, r.human && input ? input : this.think(r), dt);
+    // energy: pushing burns it; acorns and a rival's slipstream bring it back
+    P.draft = false; if (P.mode === 'road' && !P.climb && !P.tumble) for (const b of this.bots) { const d = b.x - P.x; if (d > 20 && d < 240 && b.mode === 'road' && !b.climb && b.tumble <= 0) P.draft = true; }
+    P.push = !!input && input.right && !P.tired && !P.grind && !P.climb && P.mode === 'road'; P.en = clamp(P.en + (P.push ? -0.36 : 0.07) * dt + (P.draft ? 0.2 * dt : 0), 0, 1); if (P.en <= 0) P.tired = true; else if (P.en > 0.2) P.tired = false;
+    for (const r of this.riders) if (r.place && r.tumble <= 0) this.campStep(r, dt); else this.step(r, r.human && input ? input : this.think(r), dt);
     // save points and finish line
     for (const L of this.levels) for (const s of L.saves) if (!s.hit && P.x >= s.x) { s.hit = true; this.cp = s.idx; this.ev('save', s); }
-    if (P.x >= this.cur().x1) { const place = this.rank(P), n = this.level; this.level++; this.cp = 0; this.ev('finish', { n, place }); }
+    if (this.level <= LAST) {
+      const x1 = this.cur().x1;
+      for (const r of this.riders) if (!r.place && r.x >= x1) { if (r.leap > 0) { r.leap = 0; r.vy = 0; r.ground = false; } this.arrive(r); if (r === P) { this.camp = { n: this.level, t: 0 }; this.ev('finish', { n: this.level, place: P.place }); } }
+      if (this.camp && (this.camp.t += dt) > 13) for (const r of [...this.riders].sort((a, b) => b.x - a.x)) if (!r.place) this.arrive(r);
+    } else if (P.x >= this.cur().x1) { const place = this.rank(P), n = this.level; this.level++; this.cp = 0; this.ev('finish', { n, place }); }
     // acorns
     for (const L of this.levels) for (const a of L.acorns) {
       if (a.got || Math.abs(a.x - P.x) > 34 || (P.mode === 'bank') !== a.bank || P.tumble > 0) continue;
       const top = P.y + (P.duck > 0 ? DUCK_H : STAND_H) + 14;
-      if (a.y > P.y - 16 && a.y < top) { a.got = true; this.ev('acorn', a); }
+      if (a.y > P.y - 16 && a.y < top) { a.got = true; P.en = Math.min(1, P.en + 0.09); this.ev('acorn', a); }
     }
   }
 
@@ -168,7 +226,13 @@ class World {
     for (const o of this.near(P.x - 3000, P.x + 4000)) {
       if (o.type === 'stoat') { const z = stoatZ(o, this.time); o.dz = z - o.z; o.z = z; }
       else if (o.type === 'swing') { const a = 0.7 * Math.sin(this.time * o.om + o.ph); o.ang = a; o.bx = o.cx + Math.sin(a) * 250; o.by = CLEAR_H + 250 * (1 - Math.cos(a)); }
-      else if (o.type === 'ball') { if (o.x - P.x < 1100) o.vx = BALL_V; if (o.bx < P.x - 1500) o.vx = 0; o.bx += o.vx * dt; o.rot += o.vx * dt / 36; o.x = o.bx - o.w / 2; }
+      else if (o.type === 'ball') { if (o.x - P.x < 1100) o.vx = o.sled ? BALL_V * 1.6 : BALL_V; if (o.bx < P.x - 1500) o.vx = 0; o.bx += o.vx * dt; o.rot += o.vx * dt / 36; o.x = o.bx - o.w / 2; }
+      else if (o.type === 'hole') { let on = false; for (const r of this.riders) { const d = o.x + 32 - r.x; if (d > -70 && d < Math.max(200, r.v * 0.85)) { on = true; break; } } o.up = clamp(o.up + (on ? dt / 0.16 : -dt / 0.3), 0, 1); }
+      else if (o.type === 'fort' && o.state < 3) {
+        if (o.state === 0) { const d = o.fx - P.x; if (d > 0 && d < baseSpeed(this.level) * 1.25 + 330) { o.state = 1; o.t = 0; } }
+        else if (o.state === 1) { if ((o.t += dt) > 0.42) { o.state = 2; o.vx = -300; o.t = 0; this.ev('throw', o); } }
+        else { o.t += dt; const u = Math.min(1, o.t / 0.45); o.by = lerp(100, o.high ? 78 : 20, u) + Math.sin(u * Math.PI) * 34; o.bx += o.vx * dt; o.rot -= dt * 9; o.x = o.bx - 22; if (o.bx < P.x - 1400) o.state = 3; }
+      }
       else if (o.type === 'icicle' && o.state < 3) {
         if (o.state === 0) { let m = 1e9; for (const r of this.riders) { const d = o.x - r.x; if (d > 0) m = Math.min(m, d); } if (m < baseSpeed(this.level) * 1.45) { o.state = 1; o.t = 0; } }
         else if (o.state === 1) { o.t += dt; if (o.t > 0.38) { o.state = 2; o.fv = 0; } }
@@ -181,7 +245,8 @@ class World {
   think(r) {
     const i = noInput(); i.hold = true;
     const lv = this.level, fail = r.human ? 0 : clamp(0.13 - lv * 0.008, 0.05, 0.13);
-    if (r.grind) { if (r.bal < 0.35) i.q = true; return i; }
+    if (r.climb) { if (r.t - r.tapT > (r.human ? 0.13 : 0.2 - Math.min(0.05, lv * 0.006) + 0.03 * Math.sin(r.lane)) && !(r.climb.peek && r.ch < r.climb.peek.y - 92 && r.ch + CLIMB_STEP * 1.5 > r.climb.peek.y - 92 && !peekClear(r.climb, this.time))) i.w = true; return i; }
+    if (r.grind) { const o = r.grind, k = r.lean + r.leanV * 0.28; if (k > 0.1) i.left = true; else if (k < -0.1) i.right = true; if (o.perch) { const d = o.x + o.perch - r.x; if (d > 0 && d < r.v * 0.29) i.jump = true; } return i; }
     const jumpAt = (cx, vx) => cx - r.x > 0 && cx - r.x <= (r.v - vx) * (HALF_AIR + 0.02);
     for (const o of this.near(r.x - 500, r.x + 900)) {
       if (r.ghost.has(o)) { if (o.type !== 'tunnel') continue; }
@@ -190,6 +255,9 @@ class World {
       const d = o.x - r.x, end = o.x + o.w - r.x;
       switch (o.type) {
         case 'snow': case 'gap': case 'icicle': if (jumpAt(o.x + o.w / 2, 0)) i.jump = true; break;
+        case 'hole': if (jumpAt(o.x + 32, 0)) i.jump = true; break;
+        case 'climb': if (d > 0 && d < r.v * 0.6) i.w = true; break;
+        case 'fort': if (o.state === 2) { if (o.high) { const q = o.bx - r.x; if (q > -50 && q < (r.v + 300) * 0.22) i.duck = true; } else if (jumpAt(o.bx, o.vx)) i.jump = true; } break;
         case 'stoat': { const d2 = o.bx - r.x; if (d2 > -60 && d2 < r.v * 1.5 + 60 && stoatMeets(o, d2, Math.max(40, r.v), this.time)) i.left = true; break; }
         case 'ball': if (jumpAt(o.bx, o.vx)) i.jump = true; break;
         case 'rail': if (d > 0 && d < r.v * 0.42) i.q = true; break;
@@ -205,15 +273,15 @@ class World {
 
   targetSpeed(r, i) {
     const base = this.levelAt(r.x).v;
-    if (r.human) return base * (r.ice ? 1.12 : i.right ? 1.14 : i.left ? 0.12 : 1);
+    if (r.human) return r.grind ? base * 1.04 : base * ((r.ice ? 1.12 : i.left ? 0.12 : r.push ? 1.2 : 1) + (r.draft && !i.left ? 0.07 : 0));
     const d = this.player.x - r.x, lv = Math.min(this.level, 8);
-    return base * clamp(1 + r.pace + (lv - 3) * 0.007 + d * 0.00013 + 0.025 * Math.sin(r.t * 0.35 + r.lane), 0.84, 1.22) * (i.left ? 0.15 : 1);
+    return base * clamp(1 + r.pace + (lv - 3) * 0.007 + d * 0.00013 + 0.025 * Math.sin(r.t * 0.35 + r.lane), 0.84, 1.22) * (this.camp ? 1.25 : 1) * (i.left ? 0.15 : 1);
   }
 
   crash(r, o, why, slideTo) {
     if (r.inv > 0 || r.leap > 0 || r.tumble > 0) return;
     r.tumble = r.tumble0 = 1.1; r.grind = null; r.assist = null; r.qbuf = null; r.wbuf = null; r.duck = 0; r.trick = 0; r.vy = 260; r.ground = false; r.ramp = null;
-    r.v0 = r.v; if (o) r.ghost.add(o);
+    r.v0 = r.v; r.wall = o && o.type === 'climb' ? o : null; if (o && !r.wall) r.ghost.add(o);
     r.slide = slideTo ? Math.max(0, slideTo - r.x) : 0;
     this.ev('crash', { r, why });
   }
@@ -227,29 +295,44 @@ class World {
     this.ev('leap', r);
   }
 
+  grab(r, o) { r.climb = o; r.ch = r.chT = 0; r.wbuf = null; r.v = 0; r.vy = 0; r.y = 0; r.ground = false; r.duck = 0; r.trick = 0; r.jbuf = 0; r.x = o.x - 6; r.tapT = r.t; this.ev('grab', r); }
+  /* Every UP press is one pull; you slip while you rest, and the tree may be inhabited. */
+  climbing(r, i, dt) {
+    const o = r.climb;
+    if (i.w || i.jump) { r.chT = Math.min(o.h, r.chT + CLIMB_STEP); r.tapT = r.t; this.ev('pull', r); }
+    else if (r.t - r.tapT > 0.25) r.chT = Math.max(0, r.chT - SLIP[o.skin] * dt);
+    if (o.peek && peekOut(o, this.time) > 0.55 && r.ch > o.peek.y - 92 && r.ch < o.peek.y - 6 && r.chT > r.ch) { r.chT = Math.max(0, r.ch - 95); r.tapT = r.t + 0.25; this.ev('bonk', r); }
+    r.ch += clamp(r.chT - r.ch, -520 * dt, 330 * dt); r.y = r.ch; r.v = 0;
+    r.x = o.x - 6 + (o.skin === 'ice' ? 8 : o.w * 0.42 * r.ch / o.h);
+    if (r.ch >= o.h - 1) { r.climb = null; r.y = o.h; r.vy = 420; r.v = this.levelAt(r.x).v * 1.15; r.ground = false; r.cut = false; r.auto = 0; r.trickN = 0; r.over = o; this.cleared(r, o); if (Math.random() < 0.7) this.trick(r); this.ev('top', r); }
+  }
+  trick(r) { if (r.trick > 0) return; r.trick = r.trick0 = 0.46; r.tk = Math.floor(Math.random() * TRICKS.length); }
+
   step(r, i, dt) {
     r.t += dt; if (r.inv > 0) r.inv -= dt;
     const goal = r.mode === 'bank' ? 1 : 0; r.depth += clamp(goal - r.depth, -dt / 0.28, dt / 0.28);
 
     if (r.tumble > 0) {
       const k = dt / r.tumble0; r.tumble -= dt; r.spin += dt * 9;
-      r.v = r.slide ? 0 : Math.max(60, r.v - 700 * dt); r.x += r.v * dt + r.slide * k;
+      if (r.wall) { r.v = 0; r.x -= 70 * k; } else r.v = r.slide ? 0 : Math.max(60, r.v - 700 * dt); r.x += r.v * dt + r.slide * k;
       r.vy -= GRAV * dt; r.y = Math.max(0, r.y + r.vy * dt); if (r.y === 0) r.vy = 0;
       if (r.tumble <= 0) {
         r.inv = 1.6; r.v = Math.max(r.v, this.levelAt(r.x).v * 0.45); r.y = 0; r.vy = 0; r.ground = true; r.slide = 0; r.spin = 0; r.jbuf = 0;
         // knocked down at a road block: scramble up on to the bank
         for (const o of this.near(r.x - 50, r.x + 50)) if (o.type === 'tunnel' && r.mode === 'road' && r.x > o.x - 40 && r.x < o.x + o.w) r.mode = 'bank';
+        if (r.wall) { this.grab(r, r.wall); r.wall = null; }
         this.ev('up', r);
       }
       return;
     }
     if (r.leap > 0) {
       r.leap -= dt; const p = 1 - Math.max(0, r.leap) / r.leapT; r.v = r.leapV; r.x += r.v * dt;
-      r.y = r.leapY * (1 - p) + 4 * 175 * p * (1 - p);
+      r.y = r.leapY * (1 - p) + 4 * 215 * p * (1 - p);
       for (const o of this.near(r.x - 100, r.x + 40)) if (o.x < r.x + 30) r.ghost.add(o);
       if (r.leap <= 0) { r.y = 0; r.vy = 0; r.ground = true; r.inv = 0.9; r.v = this.levelAt(r.x).v * 1.35; this.ev('land', r); }
       return;
     }
+    if (r.climb) { this.climbing(r, i, dt); return; }
     if (i.e && r.mode === 'road' && r.depth === 0 && r.human && r.diamonds > 0) { r.diamonds--; this.startLeap(r); return; }
 
     const tv = this.targetSpeed(r, i); r.v += clamp(tv - r.v, -(i.left ? 1000 : 420) * dt, 460 * dt);
@@ -259,7 +342,7 @@ class World {
     let railAhead = null;
     if (!bank) for (const o of this.near(r.x, r.x + r.v)) if (o.type === 'rail' && o.x > r.x && !r.ghost.has(o)) railAhead = o;
     if (i.uni && i.jump && !bank) {
-      if (r.grind || r.ground && railAhead && railAhead.x - r.x < r.v * 0.95 || !r.ground && !(r.vy < 0 && r.y < 55)) { i.jump = false; i.q = true; }
+      if (r.ground && railAhead && railAhead.x - r.x < r.v * 0.95 || !r.ground && !r.grind && !(r.vy < 0 && r.y < 55)) { i.jump = false; i.q = true; }
     }
     // --- duck / jump ---
     if (i.duck && !r.grind && !bank) r.duck = Math.max(r.duck, 0.4); else if (r.duck > 0) r.duck -= dt; 
@@ -268,19 +351,21 @@ class World {
     if (r.jbuf > 0 && (r.ground || r.grind)) {
       r.jbuf = 0;
       if (r.ice && r.inv <= 0 && !bank) { this.crash(r, null, 'Slipped on the ice!'); return; }
-      r.vy = JUMP_V; r.ground = false; r.grind = null; r.ramp = null; r.duck = 0; r.cut = true; r.trickN = 0; this.ev('jump', r);
+      r.cut = !r.grind; r.hopRail = r.grind; r.vy = r.grind ? 640 : JUMP_V; r.ground = false; r.grind = null; r.ramp = null; r.duck = 0; r.auto = !r.hopRail && Math.random() < 0.4 ? 0.1 : 0; r.trickN = 0; this.ev('jump', r);
     }
     if (r.cut && !i.hold && r.vy > 330) { r.vy = 330; r.cut = false; }
 
     // --- Q: hop on rail, re-balance, or flip trick in the air ---
     if (i.q && !bank) {
-      if (r.grind) { if (r.bal < 0.7) this.ev('balance', r); r.bal = 1; r.kick = 0.18; }
-      else if (railAhead && r.ground) r.qbuf = railAhead;
-      else if (!r.ground && r.trick <= 0 && !(railAhead && railAhead.x - r.x < r.v * 0.4)) r.trick = 0.36;
+      if (railAhead && r.ground) r.qbuf = railAhead;
+      else if (!r.ground && r.trick <= 0 && !(railAhead && railAhead.x - r.x < r.v * 0.4)) this.trick(r);
     }
-    if (r.kick > 0) r.kick -= dt;
+    // now and then a jump turns into a trick by itself
+    if (r.auto > 0 && (r.auto -= dt) <= 0 && !r.ground && !r.grind && r.vy > 200) this.trick(r);
     if (r.qbuf && r.ground && r.qbuf.x - r.x < r.v * 0.6) { const T = Math.max(0.475, (r.qbuf.x - r.x + 30) / r.v); r.assist = r.qbuf; r.qbuf = null; r.vy = RAIL_H / T + GRAV * T / 2; r.ground = false; r.cut = false; r.duck = 0; r.trickN = 0; this.ev('hop', r); }
     if (r.trick > 0 && (r.trick -= dt) <= 0) { r.trickN = (r.trickN || 0) + 1; this.ev('trick', r); }
+
+    if (i.w && !bank) for (const o of this.near(r.x, r.x + r.v)) if (o.type === 'climb' && !r.ghost.has(o) && o.x > r.x) r.wbuf = o;
 
     // --- W: leave the board / get back on it ---
     for (const o of this.near(r.x - 20, r.x + 20)) if (o.type === 'tunnel') {
@@ -302,9 +387,15 @@ class World {
       if (r.y <= 0) { r.y = 0; r.vy = 0; r.ground = true; r.assist = null; r.trick = 0; this.ev('land', r); }
     }
     if (r.grind) {
-      const o = r.grind; r.y = o.h; r.bal -= dt / Math.max(0.95, 1.6 - 0.08 * this.level);
+      const o = r.grind; r.y = o.h; r.gt += dt;
+      if (r.human) {
+        // an upside-down pendulum that gets twitchier the longer the ride lasts
+        const k = Math.min(4.6, 1.3 + 0.12 * Math.min(8, this.level) + 0.5 * r.gt), push = (i.left ? -1 : 0) + (i.right ? 1 : 0);
+        r.leanV += (k * r.lean + push * 6.5 + (0.35 + 0.22 * r.gt) * Math.sin(r.gt * 3.1 + o.ph) - 1.6 * r.leanV) * dt; r.lean += r.leanV * dt; r.bal = 1 - Math.abs(r.lean);
+      } else { r.lean = 0.4 * Math.sin(r.t * 3); r.bal = 1 - Math.abs(r.lean); }
       if (r.x > o.x + o.w) { r.grind = null; r.ground = false; r.vy = 120; this.cleared(r, o); }
-      else if (r.bal <= 0) { this.crash(r, o, `Lost balance! Tap ${KN.jump} on the rail`); return; }
+      else if (r.bal <= 0) { this.crash(r, o, `Lost balance! Steer back to the middle with ${KN.left} ${KN.right}`); return; }
+      else if (o.perch && Math.abs(r.x - o.x - o.perch) < 24) { this.crash(r, o, `Stoat on the rail! Hop over it with ${KN.jump}`); return; }
     }
 
     // --- obstacles ---
@@ -326,20 +417,25 @@ class World {
         case 'snow': { const q = (r.x - o.x - o.w / 2) / (o.w / 2 + 6); hit = Math.abs(q) < 1 && r.y < o.h * (1 - q * q) * 0.72; why = `Snow pile! Jump with ${KN.jump}`; break; }
         case 'rail':
           if (inX && r.grind !== o) {
-            if (r.vy <= 0 && r.y <= o.h && (py >= o.h - 12 || r.assist === o)) { r.grind = o; r.y = o.h; r.vy = 0; r.bal = 1; r.ground = false; r.assist = null; r.trick = 0; r.duck = 0; this.ev('grind', r); }
+            if (r.vy <= 0 && r.y <= o.h && (py >= o.h - 12 || r.assist === o)) { r.grind = o; r.y = o.h; r.vy = 0; if (r.hopRail !== o) { r.gt = 0; r.lean = 0; r.leanV = (o.seed % 2 ? 1 : -1) * 0.45; r.bal = 1; } else r.leanV *= 0.5; r.hopRail = null; r.ground = false; r.assist = null; r.trick = 0; r.duck = 0; this.ev('grind', r); }
+            else if (o.perch && Math.abs(r.x - o.x - o.perch) < 24 && r.y < o.h + 28 && r.y > o.h) { hit = true; why = `Stoat on the rail! Hop over it with ${KN.jump}`; }
             else if (r.y < o.h - 12 && r.assist !== o) { hit = true; why = `Hit the rail! Hop on with ${KN.jump}`; }
           } break;
         case 'high': hit = inX && r.y + H > CLEAR_H; why = `High rail! Duck with ${KN.duck}`; break;
         case 'stoat': hit = Math.abs(r.x - o.bx) < 46 && stoatBlocks(o, this.time) && r.y < 170; why = PHONE ? 'Stoat! BRAKE, wait for room, then go' : 'Stoat! Brake with A, wait for room, then go'; break;
-        case 'ball': { const q = Math.abs(r.x - o.bx); hit = q < 40 && r.y < 58 - q * 0.6; why = `Snowball! Jump with ${KN.jump}`; break; }
+        case 'ball': { const q = Math.abs(r.x - o.bx); hit = q < 40 && r.y < 58 - q * 0.6; why = `${o.sled ? 'Stoat on a sled' : 'Snowball'}! Jump with ${KN.jump}`; break; }
         case 'swing': hit = Math.abs(r.x - o.bx) < 66 && r.y + H > o.by && r.y < o.by + 40; why = `Swinging log! Duck with ${KN.duck}`; break;
+        case 'climb':
+          if (!bank && r.x > o.x - 14 && r.x < end) { if (r.wbuf === o || i.w || r.inv > 0) { this.grab(r, o); return; } hit = true; why = `${CLIMB_NAME[o.skin]}! Press ${KN.up} to grab on, keep pressing to climb`; } break;
+        case 'hole': hit = o.up > 0.4 && Math.abs(r.x - o.x - 32) < 34 && r.y < 50 * o.up; why = `Stoat in a burrow! Jump with ${KN.jump}`; break;
+        case 'fort': hit = o.state === 2 && Math.abs(r.x - o.bx) < 28 && r.y < o.by + 18 && r.y + H > o.by - 18; why = o.high ? `High snowball! Duck with ${KN.duck}` : `Low snowball! Jump with ${KN.jump}`; break;
         case 'icicle': hit = o.state >= 2 && inX && r.y < o.y + o.h * 0.8 && r.y + H > o.y; why = 'Icicle! Jump over it'; break;
         case 'gap': hit = r.ground && r.x > o.x + 10 && r.x < end - 10; slide = end + 34; why = `Broken road! Jump with ${KN.jump}`; break;
         case 'tunnel': hit = r.x + 6 > o.x && r.x < end; why = `Fallen tree! Press ${KN.up} to run on the bank`; break;
         case 'ice': if (r.ground && r.x > o.x && r.x < end) r.ice = true; break;
         case 'ramp':
           if (r.x > o.x && r.x <= end) { const s = o.h * Math.pow((r.x - o.x) / o.w, 1.5); if (r.ground || r.y <= s) { r.y = s; r.vy = 0; r.ground = true; r.ramp = o; } }
-          else if (r.ramp === o && px <= end) { r.ramp = null; r.ground = false; r.vy = 860; r.cut = false; r.trickN = 0; this.ev('kick', r); }
+          else if (r.ramp === o && px <= end) { r.ramp = null; r.ground = false; r.vy = 860; r.cut = false; r.auto = Math.random() < 0.8 ? 0.12 : 0; r.trickN = 0; this.ev('kick', r); }
       }
       if (hit) { if (r.inv > 0 && o.type === 'tunnel') { r.mode = 'bank'; r.y = 0; r.vy = 0; r.ground = true; r.duck = 0; r.trick = 0; r.assist = r.qbuf = null; this.ev('bail', r); return; } if (r.inv > 0) { r.ghost.add(o); if (slide) r.y = Math.max(r.y, 1), r.ground = false, r.vy = 500; } else { this.crash(r, o, why, slide); return; } }
       else if (r.x - 14 > end && !r.grind) this.cleared(r, o);
@@ -347,4 +443,4 @@ class World {
   }
   cleared(r, o) { if (r.ghost.has(o)) return; r.ghost.add(o); r.plan.delete(o); if (r.human) this.ev('clear', o); }
 }
-if (typeof module !== 'undefined') module.exports = { World, genLevel, baseSpeed, levelLen, noInput, clamp, levelStart };
+if (typeof module !== 'undefined') module.exports = { World, CUP, CAST, TRICKS, LAST, genLevel, baseSpeed, levelLen, noInput, clamp, levelStart };

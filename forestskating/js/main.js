@@ -1,78 +1,113 @@
 'use strict';
 (() => {
-  const $ = s => document.querySelector(s), cv = $('#game'), c = cv.getContext('2d'), ui = $('#ui');
-  const FONT = '"Trebuchet MS","Ubuntu","DejaVu Sans",sans-serif';
+  const $ = s => document.querySelector(s), cv = $('#game'), c = cv.getContext('2d', { alpha: false }), hv = $('#hud'), h2 = hv.getContext('2d'), ui = $('#ui');
   const store = {
     get(k, d) { try { const v = localStorage.getItem('forestskating.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('forestskating.' + k, JSON.stringify(v)); } catch (e) { /* private mode: play without saving */ } },
     del(k) { try { localStorage.removeItem('forestskating.' + k); } catch (e) { /* same */ } },
   };
   const opt = Object.assign({ music: true, sfx: true, hints: 'auto' }, store.get('options', {}));
-  const OY = PHONE ? 66 : 0, HZ = PHONE ? 1.18 : 1, LEAD = PHONE ? 350 : 300;
+  const OY = PHONE ? 66 : 0, HZ = PHONE ? 1.18 : 1, LEAD = PHONE ? 350 : 300, HUD_H = 172;
   const inf = () => W && W.level > LAST, metres = () => Math.max(0, Math.floor((W.player.x - levelStart(LAST + 1) - 60) / PX_PER_M));
-  const seen = store.get('seen', {});
-  let W, state = 'menu', S, cam = 0, lead = LEAD, shake = 0, theme, parts = [], pops = [], banner = null, overT = 0, flake = [], lastTake = {}, prevAhead = null, flying = null, escape = null;
-  for (let i = 0; i < 150; i++) flake.push({ x: Math.random() * VW, y: Math.random() * VH, s: 1 + Math.random() * 2.6, p: Math.random() * 6 });
+  const seen = store.get('seen2', {});
+  let W, state = 'menu', S, cam = 0, lead = LEAD, shake = 0, parts = [], pops = [], banner = null, overT = 0, lastTake = {}, prevAhead = null, flying = null, escape = null, hudT = 0, talk = null, camp = null, clock = 0;
+  const flake = Array.from({ length: PHONE ? 60 : 130 }, () => ({ x: Math.random() * 1750, y: Math.random() * 790, s: 0.3 + Math.random() * 0.62, p: Math.random() * 6 }));
+  const ordinal = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  const esc = t => String(t).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
 
   /* ---------- run state ---------- */
-  const fresh = () => ({ score: 0, diamonds: 1, hearts: MAX_HEARTS, acorns: 0, combo: 0, level: 1, cp: 0 });
+  const fresh = () => ({ score: 0, diamonds: 1, hearts: MAX_HEARTS, acorns: 0, combo: 0, level: 1, cp: 0, cup: {}, who: store.get('who', 'human'), rivals: null, rid: Online.newId(), signed: '' });
   const snapshot = () => {
-    const d = { score: Math.round(S.score), diamonds: W.player.diamonds, hearts: S.hearts, acorns: S.acorns, level: W.level, cp: W.cp };
-    if (!inf()) { store.set('save', d); return; }
-    const o = store.get('inf', null); if (!o || d.level * 10 + d.cp >= o.level * 10 + o.cp) store.set('inf', Object.assign(d, { score: 0 }));
+    const d = { score: Math.round(S.score), diamonds: W.player.diamonds, hearts: S.hearts, acorns: S.acorns, level: W.level, cp: W.cp, cup: S.cup, who: S.who, rivals: S.rivals, rid: S.rid, signed: S.signed };
+    if (!inf()) store.set('save', d); else store.set('inf', Object.assign(d, { score: 0 }));
   };
-  const startInf = () => start(store.get('inf', null) || { level: LAST + 1 });
-  const post = () => { if (!W || state === 'menu') return; if (inf()) Online.submit('i', metres()); Online.sync(); };
+  const cupList = () => W.riders.map(r => ({ r, p: S.cup[r.kind] || 0 })).sort((a, b) => b.p - a.p || (b.r.human ? 1 : 0) - (a.r.human ? 1 : 0));
+  const leader = () => { let k = null, m = 0; for (const r of W.riders) if ((S.cup[r.kind] || 0) > m) { m = S.cup[r.kind]; k = r.kind; } return k; };
   function start(save) {
-    S = Object.assign(fresh(), save, { combo: 0 }); parts = []; pops = []; flying = null; prevAhead = null; lastTake = {};
-    W = new World(S.level, S.cp, onEvent); W.player.diamonds = S.diamonds; theme = Object.assign({}, themeOf(S.level)); cam = W.player.x - lead; S.dist = W.player.x;
-    state = 'play'; show(null); Sound.music(true, S.level); snapshot();
+    S = Object.assign(fresh(), save, { combo: 0 }); if (!CAST[S.who]) S.who = 'human'; S.cup = Object.assign({}, S.cup); parts = []; pops = []; flying = talk = camp = prevAhead = null; lastTake = {};
+    W = new World(S.level, S.cp, onEvent, S.who, S.rivals); S.rivals = W.bots.map(b => b.kind); W.player.diamonds = S.diamonds; S.dist = W.player.x; S.lead = leader(); warm();
+    lead = LEAD; cam = W.player.x - lead; Bg.set(S.level); state = 'play'; show(null); Sound.music(true, S.level); snapshot(); fixZoom();
     if (inf()) say('INFINITY MODE', metres() > 5 ? `Carrying on from ${metres()} m` : 'No game over. How far can you go?', 2.8); else say(`LEVEL ${S.level}`, levelName(S.level) + (S.cp ? `, save point ${S.cp}` : ''), 2.6);
     Sound.play('count');
   }
+  const warm = () => W.riders.forEach(r => sheet(r.kind));
   function demo() {
-    state = 'menu'; S = fresh(); parts = []; pops = []; flying = null; banner = null; W = new World(1 + Math.floor(Math.random() * 3), 0, onEvent); W.count = 0; W.player.diamonds = 0; W.player.x += 2500; W.bots.forEach(b => { b.x += 2500; }); W.riders.forEach(r => { r.v = baseSpeed(W.level); });
-    theme = Object.assign({}, themeOf(W.level)); cam = W.player.x - lead; Sound.music(false);
+    state = 'menu'; S = fresh(); parts = []; pops = []; flying = talk = camp = banner = null; W = new World(1 + Math.floor(Math.random() * 3), 0, onEvent, S.who); W.count = 0; W.player.diamonds = 0; W.riders.forEach(r => { r.x += 2500; r.v = baseSpeed(W.level); });
+    warm(); Bg.set(W.level); lead = LEAD; cam = W.player.x - lead; Sound.music(false); Sound.roll(0); h2.clearRect(0, 0, hv.width, hv.height);
   }
   const say = (t, sub, d) => { banner = { t, sub, d, m: d }; };
-  const pop = (txt, col, x, y) => { if (state === 'play') pops.push({ txt, col: col || '#fff', x: x === undefined ? W.player.x : x, y: y === undefined ? sy(W.player) - 108 : y, t: 1.1 }); };
+  const pop = (txt, col, x, y) => { if (state === 'play') { if (pops.length > 7) pops.shift(); pops.push({ txt, col: col || '#fff', x: x === undefined ? W.player.x : x, y: y === undefined ? sy(W.player) - 108 : y, t: 1.1 }); } };
+  const speak = (r, t, d) => { talk = { r, t, d: d || 2.4 }; };
   const sy = r => lerp(GY + r.lane, GY - BANK_H + 5 + r.lane * 0.2, r.depth) - r.y - Math.sin(Math.PI * r.depth) * 46;
-  function puff(x, y, n, col, sp, up) { for (let i = 0; i < n && parts.length < 500; i++) parts.push({ x, y, vx: (Math.random() - 0.5) * sp, vy: -Math.random() * (up || sp), t: 0.4 + Math.random() * 0.5, s: 2 + Math.random() * 4, col }); }
+  function puff(x, y, n, col, sp, up) { if (PHONE) n = Math.ceil(n * 0.6); for (let i = 0; i < n && parts.length < (PHONE ? 90 : 300); i++) parts.push({ x, y, vx: (Math.random() - 0.5) * sp, vy: -Math.random() * (up || sp), t: 0.4 + Math.random() * 0.5, s: 0.35 + Math.random() * 0.7, col }); }
   const award = (base, label) => { const m = 1 + Math.min(4, Math.floor(S.combo / 5)), p = base * m; S.score += p; pop(`${label ? label + ' ' : ''}+${p}`, m > 1 ? '#ffe27a' : '#fff'); };
+  const PLACE_BONUS = [0, 2000, 1200, 700, 400, 200];
+  const LINES = { // [came in before you, came in after you]
+    human: ['Nice race!', 'Who puts a tree on a road?'], fox: ['Too slow! I already had cocoa.', 'Hmph. My wheels were cold.'], moose: ['Antlers first over the line!', 'My antlers got stuck in the tree.'], hare: ['I even had time for a nap.', 'I stopped for a nap. Again.'],
+    bear: ['Woken up in winter and still faster!', 'I should be hibernating.'], squirrel: ['And I found nine acorns!', 'I was counting my acorns.'], owl: ['I saw that finish coming.', 'Daylight is not my thing.'], elf: ['Light sleigh traffic today.', 'Those were MY presents out there!'] };
+  const OUCH = ['Ouch!', 'Who put that there?', 'My board!', 'That stoat again!'], BYE = ['See you at the fire!', 'Bye bye!', 'Coming through!', 'Keep up!'], any = l => l[Math.floor(Math.random() * l.length)];
 
   function onEvent(e, d) {
     const P = W && W.player, live = state === 'play', mine = d && (d === P || d.r === P), x = d && (d.r || d).x, y = d && (d.lane !== undefined ? sy(d) : d.r ? sy(d.r) : GY), vis = x > cam - 50 && x < cam + VW;
     const snd = n => { if (live) Sound.play(n); };
     switch (e) {
       case 'count': snd(d ? 'count' : 'go'); if (!d) say('GO!', '', 0.8); break;
-      case 'jump': case 'hop': case 'kick': if (vis) puff(x - 14, y, 6, '#eaf3fb', 120, 80); if (mine) snd('jump'); break;
-      case 'land': if (vis) puff(x, y, 7, '#eaf3fb', 170, 70); if (mine) snd('land'); break;
+      case 'jump': case 'hop': case 'kick': if (vis) puff(x - 14, y, 5, '#eaf3fb', 120, 80); if (mine) snd('jump'); break;
+      case 'land': if (vis) puff(x, y, 6, '#eaf3fb', 170, 70); if (mine) snd('land'); break;
       case 'grind': if (mine) snd('grind'); break;
-      case 'balance': if (mine) { snd('balance'); if (live) award(15); } break;
-      case 'trick': if (mine) { snd('trick'); if (live) award(40, 'Kickflip'); } break;
+      case 'trick': if (mine) { snd('trick'); const t = TRICKS[d.tk]; if (live) award(t[2], t[1]); } break;
+      case 'grab': if (vis) puff(x + 10, y - 40, 8, '#eaf3fb', 160, 60); if (mine) snd('bail'); break;
+      case 'pull': if (vis) puff(x + 14, y - 60, 3, '#ffffff', 90, 20); if (mine) snd('pull'); break;
+      case 'bonk': if (vis) puff(x + 14, y - 70, 8, '#ffffff', 200, 120); if (mine) { snd('bonk'); S.combo = 0; shake = 6; pop('The stoat pushed you down!', '#ffb3a8', x + 60); } break;
+      case 'top': if (mine) snd('back'); break;
+      case 'throw': if (x > cam && x < cam + VW + 200) snd('squeak'); break;
       case 'bail': if (mine) { snd('bail'); pop('RUN!', '#9ff0ff'); } break;
       case 'back': if (mine) { snd('back'); if (live) award(100, 'Back on board'); } break;
-      case 'shard': if (d.x > cam - 50 && d.x < cam + VW) { puff(d.x + 17, GY, 12, '#d4f1ff', 260, 200); snd('shard'); } break;
-      case 'clear': if (live) { seen[d.type || 'bank'] = (seen[d.type || 'bank'] || 0) + 1; store.set('seen', seen); S.combo++; if (S.combo % 5 === 0 && S.combo <= 20) pop(`COMBO x${1 + S.combo / 5}`, '#ffe27a', undefined, sy(P) - 140); award({ snow: 30, high: 30, rail: 60, gap: 50, stoat: 80, icicle: 60, ball: 60, swing: 60, ice: 20, ramp: 10 }[d.type] || 40); } break;
-      case 'acorn': if (live) { S.acorns++; S.score += 10; snd('acorn'); if (S.acorns >= ACORNS_PER_HEART) { S.acorns = 0; if (S.hearts < MAX_HEARTS) { S.hearts++; pop('+1 HEART', '#ff8f9b'); } else { S.score += 300; pop('Acorn feast +300', '#ffcf7a'); } } } puff(d.x, GY - d.y - (d.bank ? BANK_H : 0), 4, '#ffd98a', 100); break;
+      case 'shard': if (vis) { puff(d.x + 17, GY, 10, '#d4f1ff', 260, 200); snd('shard'); } break;
+      case 'clear': if (live) { const k = d.type || 'bank'; seen[k] = (seen[k] || 0) + 1; S.combo++; if (S.combo % 5 === 0 && S.combo <= 20) pop(`COMBO x${1 + S.combo / 5}`, '#ffe27a', undefined, sy(P) - 140); award({ snow: 30, high: 30, rail: 80, gap: 50, stoat: 80, icicle: 60, ball: 60, swing: 60, ice: 20, ramp: 10, climb: 150, hole: 40, fort: 60 }[d.type] || 40); } break;
+      case 'acorn': if (live) { S.acorns++; S.score += 10; snd('acorn'); if (S.acorns >= ACORNS_PER_HEART) { S.acorns = 0; if (S.hearts < MAX_HEARTS) { S.hearts++; pop('+1 HEART', '#ff8f9b'); } else { S.score += 300; pop('Acorn feast +300', '#ffcf7a'); } } } puff(d.x, GY - d.y - (d.bank ? BANK_H : 0), 3, '#ffd98a', 100); break;
       case 'leap': snd('leap'); shake = 6; puff(x, y, 26, '#8ff0ff', 380); pop('DIAMOND LEAP!', '#9ff0ff'); break;
-      case 'save': if (live) { S.hearts = Math.min(MAX_HEARTS, S.hearts + 1); S.score += 200; snapshot(); snd('save'); say('SAVE POINT', inf() ? `${metres()} m saved` : 'Progress saved, one heart restored', 2.2); puff(d.x, GY - 70, 20, '#ffd98a', 260); } break;
-      case 'finish': if (live) {
-        const b = [0, 2000, 1200, 700, 400, 200][d.place]; P.diamonds++; S.level = W.level; if (d.n <= LAST) S.score += b;
-        if (d.n === LAST) { Online.submit('c', S.score); store.del('save'); store.set('done', true); S.hearts = MAX_HEARTS; say('YOU BEAT THE FOREST!', `${Math.round(S.score)} points sent to the board. Infinity mode starts now`, 5.5); post(); }
-        else if (d.n > LAST) { say(`${metres()} METRES`, `Zone ${d.n - LAST} done, and a diamond for you`, 3); post(); }
-        else say(`LEVEL ${d.n} DONE: ${ordinal(d.place).toUpperCase()}`, `+${b} points and a diamond. Next: ${levelName(W.level)}`, 3.6);
-        snapshot(); snd('finish'); snd('diamond'); Sound.music(true, W.level); puff(P.x + 60, GY - 200, 60, '#8ff0ff', 520); } break;
-      case 'crash': if (vis) { puff(x, y - 10, 18, '#ffffff', 340, 260); }
-        if (mine) { flying = { x, y: 20, vy: 420, vx: d.r.v0 * 0.55, rot: 0 }; shake = 14; snd('crash'); if (live) { S.combo = 0; if (!inf()) S.hearts--; if (PHONE && navigator.vibrate) navigator.vibrate(70); pop(d.why, '#ffb3a8', x + 70, 250); if (S.hearts <= 0 && !inf()) { overT = 1.1; state = 'dying'; } } } break;
+      case 'save': if (live) { S.hearts = Math.min(MAX_HEARTS, S.hearts + 1); S.score += 200; snapshot(); store.set('seen2', seen); snd('save'); say('SAVE POINT', inf() ? `${metres()} m saved` : 'Progress saved, one heart restored', 2.2); puff(d.x, GY - 70, 20, '#ffd98a', 260); if (inf()) reportInf(); } break;
+      case 'arrive': if (state === 'menu') break; S.cup[d.kind] = (S.cup[d.kind] || 0) + CUP[d.place - 1]; if (d !== P) { if (state === 'camp' || vis) Sound.play('arrive'); speak(d, LINES[d.kind][P.place ? 1 : 0], 3.2); } if (camp) campTable(); break;
+      case 'finish':
+        if (d.n <= LAST) { if (state === 'play' || state === 'dying') enterCamp(d); else if (state === 'menu') W.leaveCamp(); break; }
+        if (live) { P.diamonds++; S.level = W.level; say(`${metres()} METRES`, `Zone ${d.n - LAST} done, and a diamond for you`, 3); reportInf(); snapshot(); snd('finish'); Sound.music(true, W.level); puff(P.x + 60, GY - 200, 40, '#8ff0ff', 520); } break;
+      case 'crash': if (vis) { puff(x, y - 10, 16, '#ffffff', 340, 260); if (!mine && live && Math.random() < 0.6) speak(d.r, any(OUCH), 1.6); }
+        if (mine) { flying = { x, y: 20, vy: 420, vx: d.r.wall ? -140 : d.r.v0 * 0.55, rot: 0 }; shake = 14; snd('crash'); if (live) { S.combo = 0; if (!inf()) S.hearts--; if (PHONE && navigator.vibrate) navigator.vibrate(70); pop(d.why, '#ffb3a8', x + 70, 250); if (S.hearts <= 0 && !inf()) { overT = 1.1; state = 'dying'; } } } break;
       case 'up': if (d === P) flying = null; break;
     }
   }
-  const ordinal = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+
+  /* ---------- the rest area: wait by the fire, see who comes, collect cup points ---------- */
+  function enterCamp(d) {
+    state = 'camp'; const P = W.player, b = PLACE_BONUS[d.place]; if (S.hearts <= 0) S.hearts = 1; S.score += b; P.diamonds += d.place === 1 ? 2 : 1; S.hearts = MAX_HEARTS; Sound.roll(0); Sound.play('finish'); puff(P.x + 60, GY - 200, 50, '#8ff0ff', 520); banner = null; pops = []; store.set('seen2', seen);
+    down.clear(); edge.clear(); camp = { n: d.n, place: d.place, b }; const lastOne = d.n === LAST;
+    show(`<div class="panel camp"><h2>${['', 'You won the level!', 'Second place', 'Third place', 'Fourth place', 'Last, but here'][d.place]}</h2><p>+${b} points and ${d.place === 1 ? 'two diamonds' : 'a diamond'}. Hot juice by the fire: all hearts back.</p><table id="cup"></table><button data-a="go" disabled>${lastOne ? 'See who won the cup' : `On to ${levelName(d.n + 1)}`}</button></div>`, { go: lastOne ? ceremony : leaveCamp }, 'camp');
+    campTable(); const k = camp; setTimeout(() => { const q = ui.querySelector('.camp button'); if (camp === k && q) { q.disabled = false; q.focus({ preventScroll: true }); } }, 1500);
+  }
+  const nameOf = r => r.human ? 'You' : r.name;
+  function faces() { ui.querySelectorAll('canvas[data-k]').forEach(k => { const g = k.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); drawFace(g, k.dataset.k, 24, 29, 0.86); }); }
+  function campTable() {
+    const t = $('#cup'); if (!t) return; const l = [...W.order, ...W.bots.filter(b => !b.place).sort((a, b) => b.x - a.x)];
+    t.innerHTML = `<tr><th></th><th></th><th></th><th class="n">level</th><th class="n">cup</th></tr>` + l.map(r => `<tr class="${r.human ? 'me' : ''}${r.place ? '' : ' wait'}"><td>${r.place || ''}</td><td><canvas width="92" height="80" data-k="${r.kind}"></canvas></td><td>${nameOf(r)}</td><td class="n">${r.place ? '+' + CUP[r.place - 1] : 'coming'}</td><td class="n"><b>${S.cup[r.kind] || 0}</b></td></tr>`).join(''); faces();
+  }
+  function leaveCamp() {
+    camp = null; talk = null; W.leaveCamp(); S.level = W.level; S.dist = W.player.x; S.lead = leader(); prevAhead = null; state = 'play'; show(null); snapshot(); Sound.music(true, W.level); Sound.play('count');
+    say(`LEVEL ${W.level}`, `${levelName(W.level)}. ${S.lead === S.who ? 'You lead the Forest Cup' : `${W.riders.find(r => r.kind === S.lead).name} leads the Forest Cup`}`, 2.6);
+  }
+  function ceremony() {
+    if (W.camp) for (const r of [...W.riders].sort((a, b) => b.x - a.x)) if (!r.place) W.arrive(r);
+    camp = null; state = 'over'; talk = null; const l = cupList(), at = l.findIndex(x => x.r.human) + 1, bonus = [0, 5000, 2500, 1200, 600, 300][at]; S.score += bonus; const sc = Math.round(S.score); Online.note('c', sc); store.del('save'); Sound.play('finish');
+    // the endless road opens from here, as a run of its own
+    const d = { level: LAST + 1, diamonds: W.player.diamonds, who: S.who, rivals: S.rivals };
+    const next = () => afterRun('c', S.rid, [['Skate on: Infinity mode', () => start(d)], ['Main menu', menu]]);
+    show(`<div class="panel"><h2>${at === 1 ? 'You won the Forest Cup!' : `${nameOf(l[0].r)} takes the Forest Cup`}</h2><p>${at === 1 ? 'The whole forest is cheering, even the stoats.' : `You came ${ordinal(at)}. There is always another winter.`} +${bonus} points.</p><div class="podium">${[1, 0, 2].map(i => `<div class="p${i + 1}"><canvas width="284" height="250" data-p="${l[i].r.kind}" data-w="${i}"></canvas><b>${nameOf(l[i].r)}</b><i>${l[i].p}</i></div>`).join('')}</div><button data-a="s">Write your name in the list <small>${sc} points</small></button></div>`, { s: () => sign('c', sc, S.rid, next) }, 'dim');
+    ui.querySelectorAll('canvas[data-p]').forEach(k => { const g = k.getContext('2d'); g.setTransform(1.7, 0, 0, 1.7, 142, 236); drawRider(g, k.dataset.p, { mode: k.dataset.w === '0' ? 'cheer' : 'stand', u: 1.2 }); });
+  }
 
   /* ---------- input ---------- */
   const down = new Set(), edge = new Set();
-  const KEYS = { Space: 'jump', KeyS: 'duck', ArrowDown: 'duck', KeyW: 'w', ArrowUp: 'w', KeyE: 'e', Enter: 'e', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Tjump: 'jump', Tduck: 'duck', Tup: 'w', Tbrake: 'left', Tgem: 'e' };
+  const KEYS = { Space: 'jump', KeyS: 'duck', ArrowDown: 'duck', KeyW: 'w', ArrowUp: 'w', KeyE: 'e', Enter: 'e', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Tjump: 'jump', Tduck: 'duck', Tup: 'w', Tleft: 'left', Tright: 'right', Tgem: 'e' };
   addEventListener('keydown', ev => {
     Sound.init();
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -80,208 +115,285 @@
     if (!typing && (KEYS[ev.code] && (state === 'play' || state === 'dying') || ev.code === 'Space' && state !== 'play' && !ev.target.closest('button') || ev.code === 'ArrowUp' || ev.code === 'ArrowDown')) ev.preventDefault();
     if (state === 'play') { if (!ev.repeat && KEYS[ev.code]) { down.add(ev.code); edge.add(KEYS[ev.code]); } if (ev.repeat) return; if (ev.code === 'Escape' || ev.code === 'KeyP') pause(); }
     else if (!typing && ui.classList.contains('on')) {
-      const b = [...ui.querySelectorAll('button')], i = b.indexOf(document.activeElement);
-      if (ev.code === 'ArrowDown' || ev.code === 'ArrowRight') b[(i + 1) % b.length].focus(); else if (ev.code === 'ArrowUp' || ev.code === 'ArrowLeft') b[(i - 1 + b.length) % b.length].focus();
+      const b = [...ui.querySelectorAll('button:not(:disabled)')], i = b.indexOf(document.activeElement);
+      if (b.length && (ev.code === 'ArrowDown' || ev.code === 'ArrowRight')) b[(i + 1) % b.length].focus(); else if (b.length && (ev.code === 'ArrowUp' || ev.code === 'ArrowLeft')) b[(i - 1 + b.length) % b.length].focus();
       else if (ev.code === 'Escape' && !ev.repeat && escape) escape();
     }
     if (ev.code === 'KeyM' && !typing && !ev.repeat) { const v = !(opt.music || opt.sfx); opt.music = opt.sfx = v; saveOpt(); }
     if (ev.code === 'KeyF' && !typing && !ev.repeat) fullscreen();
   });
   addEventListener('keyup', ev => down.delete(ev.code));
-  addEventListener('blur', () => { down.clear(); if (state === 'play') pause(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (state === 'play') pause(); } Sound.sleep(document.hidden); });
-  addEventListener('contextmenu', e => { if (PHONE) e.preventDefault(); });
-  if (PHONE) {
-    // each finger owns the button it landed on; sliding off does not drop it
-    document.querySelectorAll('#pad [data-t]').forEach(b => {
-      const k = b.dataset.t, off = () => { b.classList.remove('hit'); down.delete('T' + k); };
-      b.addEventListener('pointerdown', e => { e.preventDefault(); Sound.init(); if (k === 'pause') { if (state === 'play') pause(); return; } if (state !== 'play') return; try { b.setPointerCapture(e.pointerId); } catch (x) { /* already gone */ } b.classList.add('hit'); down.add('T' + k); edge.add(KEYS['T' + k]); });
-      for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, off);
-    });
-    ['touchend', 'click'].forEach(n => addEventListener(n, () => Sound.init()));
-    addEventListener('touchmove', e => { if (!e.target.closest('#ui')) e.preventDefault(); }, { passive: false });
-  }
+  addEventListener('blur', () => { letGo(); if (state === 'play') pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); if (state === 'play') pause(); } Sound.sleep(document.hidden); });
   addEventListener('pointerdown', () => Sound.init());
+
+  /* Touch. Safari on iPhone ignores user-scalable=no, and touch-action does not stop double-tap zoom on
+     positioned elements (WebKit bug 218015). What it does respect is a cancelled touch, so during play every
+     touch on the page is cancelled and the buttons are worked from the raw touches. */
+  const touches = new Map(), btnOf = k => document.querySelector(`#pad .btn[data-t="${k}"]`);
+  const zoomed = () => !!window.visualViewport && visualViewport.scale > 1.02;
+  function press(id, k, own) { touches.set(id, { k, own }); down.add('T' + k); edge.add(KEYS['T' + k]); const b = btnOf(k); if (b) b.classList.add('hit'); }
+  function release(id) { const t = touches.get(id); if (!t) return; touches.delete(id); for (const o of touches.values()) if (o.k === t.k) return; down.delete('T' + t.k); const b = btnOf(t.k); if (b) b.classList.remove('hit'); }
+  function letGo() { for (const id of [...touches.keys()]) release(id); down.clear(); }
+  function fixZoom() { // came in already zoomed: writing the viewport tag again makes Safari return to 1:1
+    if (!PHONE || !zoomed()) return; const m = $('meta[name=viewport]'), v = m.content; m.content = v.replace('initial-scale=1', 'initial-scale=1.001'); setTimeout(() => { m.content = v; scrollTo(0, 0); }, 60);
+  }
+  if (PHONE) {
+    const hard = { passive: false }, padKey = n => { const b = n && n.closest && n.closest('#pad [data-t]'); return b ? b.dataset.t : null; }; let tap = null;
+    document.addEventListener('touchstart', e => {
+      Sound.init(); const menuTouch = !!e.target.closest('#ui');
+      if (!menuTouch || e.touches.length > 1 && !zoomed()) e.preventDefault();
+      if (menuTouch) { const t = e.changedTouches[0]; tap = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, b: e.target.closest('button') } : null; return; }
+      for (const t of e.changedTouches) { const k = padKey(t.target); if (!k) continue; if (k === 'pause') { if (state === 'play') { letGo(); pause(); } return; } if (state === 'play') press(t.identifier, k, t.target.closest('.btn') !== null); }
+    }, hard);
+    document.addEventListener('touchmove', e => {
+      if (!e.target.closest('#ui') || e.touches.length > 1 && !zoomed()) e.preventDefault();
+      if (tap) { const t = e.changedTouches[0]; if (Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 12) tap = null; }
+      // a thumb can slide from one button to the next
+      for (const t of e.changedTouches) { const h = touches.get(t.identifier); if (!h || !h.own) continue; const n = document.elementFromPoint(t.clientX, t.clientY), k = n && n.closest('.btn') ? padKey(n) : null; if (k && k !== h.k && k !== 'pause' && k !== 'gem') { release(t.identifier); press(t.identifier, k, true); } }
+    }, hard);
+    document.addEventListener('touchend', e => {
+      Sound.init(); for (const t of e.changedTouches) release(t.identifier);
+      if (!e.target.closest('#ui')) { e.preventDefault(); return; }
+      if (tap) { e.preventDefault(); const b = tap.b; tap = null; if (b && !b.disabled && b.isConnected) b.click(); }    // click at once, and no second tap for Safari to zoom on
+    }, hard);
+    document.addEventListener('touchcancel', e => { tap = null; for (const t of e.changedTouches) release(t.identifier); });
+    for (const n of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(n, e => { if (!zoomed()) e.preventDefault(); }, hard);
+    for (const n of ['dblclick', 'contextmenu', 'selectstart']) document.addEventListener(n, e => e.preventDefault());
+    // the same buttons with a mouse, for trying it out on a computer
+    addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; const k = padKey(e.target); if (k === 'pause') { if (state === 'play') pause(); } else if (k && state === 'play') press('mouse', k, true); }); addEventListener('pointerup', () => release('mouse'));
+    if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (state === 'play') fixZoom(); });
+  }
   const held = a => { for (const k of down) if (KEYS[k] === a) return true; return false; };
   function readInput(first) { const i = noInput(); i.uni = true; i.hold = held('jump'); i.duck = held('duck') || first && edge.has('duck'); i.left = held('left'); i.right = held('right'); if (first) { i.jump = edge.has('jump'); i.w = edge.has('w'); i.e = edge.has('e'); edge.clear(); } return i; }
-  const fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); };
+  const fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); };
   const saveOpt = () => { store.set('options', opt); Sound.set('music', opt.music); Sound.set('sfx', opt.sfx); };
 
   /* ---------- menus ---------- */
-  function show(html, actions, cls, esc) {
-    escape = esc || null; document.body.classList.toggle('playing', !html); ui.className = html ? 'on ' + (cls || 'dim') : ''; ui.innerHTML = html || ''; if (!html) { if (document.activeElement) document.activeElement.blur(); return; }
+  function show(html, actions, cls, esc2) {
+    escape = esc2 || null; letGo(); document.body.classList.toggle('playing', !html); ui.className = html ? 'on ' + (cls || 'dim') : ''; ui.innerHTML = html || ''; if (!html) { if (document.activeElement) document.activeElement.blur(); return; }
     ui.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => { Sound.init(); Sound.play('ui'); actions[b.dataset.a](b); }));
-    const f = ui.querySelector(PHONE ? 'button' : '.menu button,button'); if (f) f.focus({ preventScroll: true });
+    const f = ui.querySelector('.menu button,button'); if (f && !PHONE) f.focus({ preventScroll: true });
   }
+  const goFull = () => { if (PHONE && !document.fullscreenElement && document.documentElement.requestFullscreen) { try { const p = document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (p) p.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); } catch (e) { /* not on this phone */ } } };
   function menu() {
-    if (state !== 'menu') { if (state !== 'over') post(); demo(); }
+    if (state !== 'menu') demo();
     const s = store.get('save', null), f = store.get('inf', null), m = Online.mine('i'); let sure = false;
-    const intro = go => { if (store.get('seenHelp', false)) return go(); store.set('seenHelp', true); help(go, 'Start skating'); };
-    const full = () => { if (PHONE && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); };
-    show(`<div><h1>Forest<br>skating</h1><p class="tag">Five levels, then a road that never ends.</p><div class="menu">
+    const intro = go => { if (store.get('seenHelp2', false)) return go(); store.set('seenHelp2', true); help(go, 'Start skating'); };
+    show(`<div><h1>Forest<br>skating</h1><p class="tag">Five races for the Forest Cup, then a road that never ends.</p><div class="menu">
       ${s ? `<button data-a="cont">Continue <small>level ${s.level}, ${s.score} points</small></button>` : ''}
-      <button data-a="new">New run</button><button data-a="inf">Infinity mode <small>${f ? `carry on, best ${m} m` : 'skip ahead, no game over'}</small></button><button data-a="scores">High scores</button><button data-a="help">How to play</button><button data-a="opts">Options</button></div>
-      <label class="nm">Your name on the public high score board <input id="nm" maxlength="12" autocomplete="off" spellcheck="false"></label></div>`,
-    { cont: () => { full(); start(s); }, new: b => { if (s && !sure) { sure = true; b.innerHTML = 'New run <small>erases your save. Press again</small>'; return; } full(); intro(() => start()); }, inf: () => { full(); intro(startInf); }, help: () => help(menu), scores: () => scores(menu), opts: () => options(menu) }, 'left');
-    const n = $('#nm'); n.value = Online.name === 'Skater' ? '' : Online.name; n.placeholder = 'Skater'; n.addEventListener('input', () => Online.setName(n.value)); n.addEventListener('change', () => Online.sync()); n.addEventListener('keydown', e => { if (e.key === 'Enter') n.blur(); });
+      <button data-a="new">New run</button>${f ? `<button data-a="cinf">Carry on in Infinity <small>best ${m} m</small></button>` : ''}<button data-a="inf">Infinity mode <small>${f ? 'from the start' : 'skip ahead, no game over'}</small></button><button data-a="scores">High scores</button><button data-a="help">How to play</button><button data-a="opts">Options</button></div></div>`,
+    { cont: () => { goFull(); start(s); }, new: b => { if (s && !sure) { sure = true; b.innerHTML = 'New run <small>erases your save. Press again</small>'; return; } goFull(); intro(() => pick(who => start({ who }))); }, cinf: () => { goFull(); start(f); }, inf: () => { goFull(); intro(() => pick(who => start({ level: LAST + 1, who }))); }, help: () => help(menu), scores: () => scores(menu), opts: () => options(menu) }, 'left');
   }
-  const kb = k => `<kbd>${KN[k] === 'SPACE' ? 'Space' : PHONE ? KN[k][0] + KN[k].slice(1).toLowerCase() : KN[k]}</kbd>`;
+  const ABOUT = { human: 'Sticks, stones and a red jacket', fox: 'Pine cone wheels', moose: 'Skates on old antlers', hare: 'Hazelnut wheels, fast naps', bear: 'Half a log, should be asleep', squirrel: 'Paid for it in acorns', owl: 'A slab of slate, sees all', elf: 'Off duty until next December' };
+  function pick(go) {
+    const now = store.get('who', 'human');
+    show(`<div class="panel"><h2>Who are you?</h2><div class="cast">${Object.keys(CAST).map(k => `<button data-a="${k}"><canvas width="260" height="250" data-p="${k}"></canvas>${CAST[k]}<small>${ABOUT[k]}</small></button>`).join('')}</div><p>The ones you leave behind will race against you.</p></div>`, Object.fromEntries(Object.keys(CAST).map(k => [k, () => { store.set('who', k); go(k); }])), 'dim', menu);
+    ui.querySelectorAll('canvas[data-p]').forEach(k => { const g = k.getContext('2d'); g.setTransform(1.72, 0, 0, 1.72, 120, 236); drawRider(g, k.dataset.p, { mode: 'ride', u: 1 }); });
+    const f = ui.querySelector(`[data-a="${now}"]`); if (f && !PHONE) f.focus();
+  }
+  const kb = k => `<kbd>${KN[k] === 'SPACE' ? 'Space' : PHONE && KN[k].length > 1 ? KN[k][0] + KN[k].slice(1).toLowerCase() : KN[k]}</kbd>`;
   const HELP = [
-    ['snow', `${kb('jump')} Jump snow piles. Hold for a higher jump.`], ['rail', `${kb('jump')} Hop on a low rail, then keep tapping to stay on.`], ['high', `Hold ${kb('duck')} to duck under high rails.`], ['stoat', `${kb('brake')} The stoat can't be jumped. Brake, wait until it moves aside, then pass.`],
-    ['tunnel', `${kb('up')} Leap to the snowbank and run. ${kb('up')} again to land on your board.`], ['icicle', `${kb('jump')} Icicles drop in front of you.`], ['swing', `${kb('duck')} Duck under the swinging log.`], ['ice', 'Ice: don\'t jump until you are off it.'],
+    ['snow', `${kb('jump')} Jump over snow, presents, logs and gaps. Hold for a higher jump.`], ['rail', `${kb('jump')} Hop on a rail, then balance with ${kb('left')} ${kb('right')}. It gets harder the longer it lasts.`], ['high', `Hold ${kb('duck')} to duck under high rails.`], ['climb', `${kb('up')} Grab on, then press ${kb('up')} again and again to climb over.`],
+    ['stoat', `The big stoat can't be jumped. ${kb('brake')} until it moves aside, then pass.`], ['fort', `Stoats throw snowballs: jump the low ones, duck the high ones.`], ['tunnel', `${kb('up')} Run along the snowbank. ${kb('up')} again to land on your board.`], ['ice', 'Ice: don\'t jump until you are off it.'],
   ];
   function help(back, label) {
     show(`<div class="panel"><h2>How to play</h2><div class="help">${HELP.map((h, i) => `<div><canvas data-i="${i}" width="440" height="230"></canvas>${h[1]}</div>`).join('')}</div>
-      <p>${PHONE ? '<kbd>Diamond</kbd>' : '<kbd>E</kbd>'} spends a diamond on a flying leap past the bots. You earn one per level. ${kb('jump')} in the air is a kickflip.${PHONE ? '' : ' <kbd>D</kbd> pushes for speed. Arrow keys work too. <kbd>Esc</kbd> pause, <kbd>M</kbd> mute, <kbd>F</kbd> full screen.'}</p>
-      <p>You have three hearts. Save points restore one, and so do ${ACORNS_PER_HEART} acorns. In Infinity mode falling only costs time.</p><button data-a="b">${label || 'Back'}</button></div>`, { b: back }, 'dim', back);
-    ui.querySelectorAll('canvas').forEach(k => {
-      const g = k.getContext('2d'), t = HELP[k.dataset.i][0], th = THEMES[0]; g.fillStyle = '#bfe0f3'; g.fillRect(0, 0, 440, 230); g.fillStyle = '#f4faff'; g.fillRect(0, 110, 440, 60); g.fillStyle = '#535964'; g.fillRect(0, 150, 440, 60); g.fillStyle = '#fff'; g.fillRect(0, 206, 440, 30); g.translate(0, 182); g.scale(0.86, 0.86);
-      const o = { type: t, x: 0, w: { snow: 130, rail: 330, high: 170, tunnel: 700, stoat: 84, icicle: 34, swing: 460, ice: 300 }[t], h: { snow: 50, rail: RAIL_H, icicle: 58 }[t] || 50, seed: 4, state: 3, y: 0, ph: 0, bx: 42, z: 0, dz: 0, cx: 230, ang: 0.3, lead: 200, tail: 100, bank: [{ x: 250, w: 46, h: 34, kind: 0 }] };
-      const X = { snow: 200, rail: 130, high: 180, tunnel: 60, stoat: 270, icicle: 300, swing: 30, ice: 130 }[t], P = { snow: [265, 72, 'air'], rail: [250, RAIL_H, 'grind'], high: [265, 0, 'duck'], tunnel: [180, 100, 'run'], stoat: [150, 0, 'ride'], icicle: [200, 30, 'air'], swing: [270, 0, 'duck'], ice: [270, 0, 'ride'] }[t];
-      if (t === 'tunnel') { g.save(); g.translate(X, 0); drawBank(g, o, th); g.restore(); }
-      const rider = () => { g.save(); g.translate(P[0], -P[1]); drawRider(g, 'human', { mode: P[2], t: 1.1, v: 450, bal: 1, trick: 0 }); g.restore(); };
-      g.save(); g.translate(X, 0); drawObsBack(g, o, 0); g.restore(); if (t !== 'tunnel') rider(); else { g.save(); g.translate(P[0], 0); drawBoard(g, 'human', 0); g.restore(); }
-      g.save(); g.translate(X, 0); if (t === 'stoat') stoatAt(g, o, 42, 1); else drawObsFront(g, o, 1, th); g.restore(); if (t === 'tunnel') rider();
+      <p><b>The race:</b> finishing order gives cup points, and everybody meets at the rest area after each level. Hold ${PHONE ? kb('right') : '<kbd>D</kbd>'} to push. That uses energy, which acorns give back. Skating right behind a rival gives you a slipstream: more speed and energy for free.</p>
+      <p>${PHONE ? 'The <b>diamond</b> button' : '<kbd>E</kbd>'} spends a diamond on a flying leap. Three hearts; save points and ${ACORNS_PER_HEART} acorns give one back.${PHONE ? '' : ' Arrow keys work too. <kbd>Esc</kbd> pause, <kbd>M</kbd> mute, <kbd>F</kbd> full screen.'}</p><button data-a="b">${label || 'Back'}</button></div>`, { b: back }, 'dim', back);
+    ui.querySelectorAll('.help canvas').forEach(k => {
+      const g = k.getContext('2d'), t = HELP[k.dataset.i][0]; g.fillStyle = '#bfe0f3'; g.fillRect(0, 0, 440, 230); g.fillStyle = '#f4faff'; g.fillRect(0, 110, 440, 60); g.fillStyle = '#535964'; g.fillRect(0, 150, 440, 60); g.fillStyle = '#fff'; g.fillRect(0, 206, 440, 30); const z = t === 'climb' ? 0.55 : 0.86; g.translate(0, 182); g.scale(z, z); g.translate(0, -GY);
+      const o = { type: t, x: 0, w: { snow: 130, rail: 330, high: 170, tunnel: 700, stoat: 84, ice: 300, climb: 210, fort: 44 }[t], h: { snow: 50, rail: RAIL_H, climb: 240 }[t] || 50, seed: 4, state: t === 'fort' ? 2 : 0, skin: t === 'climb' ? 'tree' : 0, bx: 42, z: 0, dz: 0, fx: 150, by: 76, rot: 1, lead: 200, tail: 100, bank: [{ x: 250, w: 46, h: 34, kind: 0 }] };
+      const X = { snow: 200, rail: 130, high: 180, tunnel: 60, stoat: 330, ice: 130, climb: 400, fort: 230 }[t], P = { snow: [265, 72, 'air'], rail: [250, RAIL_H, 'grind'], high: [265, 0, 'duck'], climb: [452, 120, 'climb'], tunnel: [180, 100, 'run'], stoat: [150, 0, 'ride'], fort: [130, 0, 'duck'], ice: [270, 0, 'ride'] }[t], who = store.get('who', 'human');
+      const ovw = VW; VW = 900; if (t === 'tunnel') bankAt(g, o, X); obsBack(g, o, X, 0.4); const rider = () => { g.save(); g.translate(P[0], GY - P[1]); drawRider(g, who, { mode: P[2], u: 1 }); g.restore(); };
+      if (t !== 'tunnel') rider(); if (t === 'stoat') stoatAt(g, o, X, 0.4); else if (t !== 'climb') obsFront(g, o, X, 0.4); if (t === 'tunnel') rider(); VW = ovw;
     });
   }
-  function scores(back) {
-    let open = true; const esc = t => String(t).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-    const table = (k, unit) => { const l = Online.board(k), at = l.findIndex(x => x.i === Online.id), rows = l.slice(0, 8).map((x, i) => [x, i]); if (at > 7) rows[7] = [l[at], at]; return rows.length ? `<table>${rows.map(([x, i]) => `<tr class="${x.i === Online.id ? 'me' : ''}"><td>${i + 1}</td><td>${esc(x.n)}</td><td class="n">${x.v}${unit}</td></tr>`).join('')}</table>` : '<p>Nobody yet. Be the first.</p>'; };
-    const draw = () => show(`<div class="panel"><h2>High scores</h2><div class="boards"><div><h3>Five levels</h3>${table('c', '')}</div><div><h3>Infinity</h3>${table('i', ' m')}</div></div><p class="st">${{ loading: 'Fetching scores from everyone...', ok: 'Shared by everyone who plays.', offline: 'No connection. Showing the scores saved here; yours will be sent later.' }[Online.status] || ''}</p><button data-a="b">Back</button></div>`, { b: () => { open = false; back(); } }, 'dim', () => { open = false; back(); });
+
+  /* ---------- high scores: one long list each, one row per run ---------- */
+  const UNIT = { c: '', i: ' m' }, TITLE = { c: 'Forest Cup', i: 'Infinity' };
+  const rowsHtml = (l, k, id) => l.map((x, i) => `<tr class="${x.i === id ? 'me' : ''}"><td>${i + 1}</td><td>${x.input || esc(x.n)}</td><td class="n">${x.v}${UNIT[k]}</td></tr>`).join('');
+  function scores(back, id) {
+    let open = true; const done = () => { open = false; back(); };
+    const table = k => { const l = Online.board(k); return `<div><h3>${TITLE[k]} <small>${l.length || ''}</small></h3><div class="list">${l.length ? `<table>${rowsHtml(l, k, id)}</table>` : '<p>Nobody yet. Be the first.</p>'}</div></div>`; };
+    const draw = () => { show(`<div class="panel"><h2>High scores</h2><div class="boards">${table('c')}${table('i')}</div><p class="st">${{ loading: 'Fetching scores from everyone...', ok: 'Shared by everyone who plays.', offline: 'No connection. Showing the scores saved here; yours will be sent later.' }[Online.status] || ''}</p><button data-a="b">Back</button></div>`, { b: done }, 'dim', done); const m = ui.querySelector('tr.me'); if (m) m.scrollIntoView({ block: 'center' }); };
     const p = Online.sync(); draw(); p.then(() => { if (open && ui.querySelector('.boards')) draw(); });
   }
+  /* Your row is already in the list, only the name is missing. */
+  function sign(k, v, id, then) {
+    Online.sync(); let name = ''; const l = Online.board(k).filter(x => x.i !== id); let at = l.findIndex(x => x.v < v); if (at < 0) at = l.length;
+    const rows = l.slice(0, at).concat({ i: id, v, n: '', input: PHONE ? '<span id="nm"></span>' : '<input id="nm" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Your name">' }, l.slice(at));
+    const keys = PHONE ? `<div class="keys">${['QWERTYUIOPÅ', 'ASDFGHJKLÖÄ', 'ZXCVBNM-_'].map((r, i) => `<div>${[...r].map(q => `<button data-k="${q}">${q}</button>`).join('')}${i === 2 ? '<button data-k=" " class="wide">Space</button><button data-k="<" class="wide" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>` : '';
+    show(`<div class="panel sign"><h2>${ordinal(at + 1)} on the ${TITLE[k]} list. Who was it?</h2><div class="list"><table>${rowsHtml(rows, k, id)}</table></div>${keys}<div class="row"><button data-a="ok" disabled>Save my name</button><button data-a="no" class="quiet">Leave it off the list</button></div></div>`,
+      { ok: () => { const n = Online.cleanName(name); if (!n) return; Online.write(k, id, n, v); S.signed = n; then(id); }, no: () => then(null) }, 'dim');
+    const nm = $('#nm'), set = n => { name = n.slice(0, 12); if (PHONE) nm.textContent = name; ui.querySelector('[data-a=ok]').disabled = !Online.cleanName(name); };
+    ui.querySelector('tr.me').scrollIntoView({ block: 'center' });
+    if (PHONE) ui.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { const q = b.dataset.k; set(q === '<' ? name.slice(0, -1) : name + (name && !name.endsWith(' ') ? q.toLowerCase() : q)); }));
+    else { nm.focus({ preventScroll: true }); nm.addEventListener('input', () => set(nm.value)); nm.addEventListener('keydown', e => { if (e.key === 'Enter' && Online.cleanName(name)) ui.querySelector('[data-a=ok]').click(); }); }
+  }
+  /* Shown after signing: the list with your row lit up, then where to go next. */
+  function afterRun(k, id, next) {
+    const l = Online.board(k); show(`<div class="panel"><h2>${TITLE[k]} list</h2><div class="list tall">${l.length ? `<table>${rowsHtml(l, k, id)}</table>` : '<p>Nobody yet.</p>'}</div><div class="row">${next.map((n, i) => `<button data-a="${i}">${n[0]}</button>`).join('')}</div></div>`, Object.fromEntries(next.map((n, i) => [i, n[1]])), 'dim', menu); const m = ui.querySelector('tr.me'); if (m) m.scrollIntoView({ block: 'center' });
+  }
+  /* An infinity run keeps one row; once it has a name the row follows your distance. */
+  function reportInf() { Online.note('i', metres()); if (S.signed) Online.write('i', S.rid, S.signed, metres()); }
   function options(back) {
     const lab = { auto: 'while learning', on: 'always', off: 'never' };
     const draw = at => { show(`<div class="panel"><h2>Options</h2><div class="menu"><button data-a="m">Music: ${opt.music ? 'on' : 'off'}</button><button data-a="s">Sound effects: ${opt.sfx ? 'on' : 'off'}</button><button data-a="h">Key hints: ${lab[opt.hints]}</button>${PHONE ? '' : '<button data-a="f">Toggle full screen</button>'}<button data-a="b">Back</button></div></div>`,
-      { m: () => { opt.music = !opt.music; saveOpt(); draw(0); }, s: () => { opt.sfx = !opt.sfx; saveOpt(); draw(1); }, h: () => { opt.hints = { auto: 'on', on: 'off', off: 'auto' }[opt.hints]; saveOpt(); draw(2); }, f: fullscreen, b: back }, 'dim', back); if (at) ui.querySelectorAll('button')[at].focus(); };
+      { m: () => { opt.music = !opt.music; saveOpt(); draw(0); }, s: () => { opt.sfx = !opt.sfx; saveOpt(); draw(1); }, h: () => { opt.hints = { auto: 'on', on: 'off', off: 'auto' }[opt.hints]; saveOpt(); draw(2); }, f: fullscreen, b: back }, 'dim', back); if (at && !PHONE) ui.querySelectorAll('button')[at].focus(); };
     draw(0);
   }
-  function resume() { show(null); down.clear(); edge.clear(); state = 'play'; Sound.music(true, W.level); }
+  function resume() { fixZoom(); show(null); down.clear(); edge.clear(); state = 'play'; Sound.music(true, W.level); }
   function pause() {
-    post(); state = 'pause'; Sound.music(false); Sound.roll(0);
-    show(`<div class="panel"><h2>Paused</h2><div class="menu"><button data-a="r">Resume</button><button data-a="t">Restart from save point</button><button data-a="h">How to play</button><button data-a="o">Options</button><button data-a="q">Quit to menu <small>keeps your last save</small></button>${inf() ? '' : '<button data-a="e">End run <small>and send score</small></button>'}</div></div>`,
-      { r: resume, t: () => inf() ? startInf() : start(store.get('save', null)), h: () => help(pause), o: () => options(pause), q: menu, e: endRun }, 'dim', resume);
+    state = 'pause'; Sound.music(false); Sound.roll(0); const I = inf(); if (I) reportInf();
+    show(`<div class="panel"><h2>Paused</h2><div class="menu"><button data-a="r">Resume</button>${I ? '' : '<button data-a="t">Restart from save point</button>'}<button data-a="h">How to play</button><button data-a="o">Options</button><button data-a="q">Quit to menu <small>${I ? 'your place is kept' : 'keeps your last save'}</small></button>${I ? '' : '<button data-a="e">End run <small>and write your score</small></button>'}</div></div>`,
+      { r: resume, t: () => start(store.get('save', null)), h: () => help(pause), o: () => options(pause), q: () => I ? quitInf() : menu(), e: endRun }, 'dim', resume);
+  }
+  function quitInf() {
+    const m = metres(), keep2 = () => { const o = store.get('inf', null); if (o && o.rid === S.rid) store.set('inf', Object.assign(o, { signed: S.signed })); };
+    if (m < 50) return menu(); state = 'over';
+    const list = id => { keep2(); afterRun('i', id, [['Main menu', menu], ['Carry on', () => start(store.get('inf', null))]]); };
+    if (S.signed) return list(S.rid); sign('i', m, S.rid, list);
   }
   function gameOver() {
     state = 'over'; Sound.music(false); Sound.roll(0); Sound.play('over'); const s = store.get('save', fresh());
-    show(`<div class="panel"><h2>Wiped out!</h2><p>Score ${Math.round(S.score)}, level ${W.level}.${s.score > 0 ? `<br>Your last save has ${s.score} points. Retrying costs up to 500 of them.` : ''}</p><div class="menu"><button data-a="t">Retry from save point</button><button data-a="e">End run <small>and send score</small></button></div></div>`,
+    show(`<div class="panel"><h2>Wiped out!</h2><p>Score ${Math.round(S.score)}, level ${W.level}.${s.score > 0 ? `<br>Your last save has ${s.score} points. Retrying costs up to 500 of them.` : ''}</p><div class="menu"><button data-a="t">Retry from save point</button><button data-a="e">End run <small>and write your score</small></button></div></div>`,
       { t: () => start(Object.assign({}, s, { score: Math.max(0, s.score - 500), hearts: MAX_HEARTS })), e: endRun });
   }
   function endRun() {
-    state = 'over'; const sc = Math.round(S.score), best = Online.submit('c', sc); store.del('save'); Online.sync(); const at = Online.board('c').findIndex(x => x.i === Online.id) + 1;
-    show(`<div class="panel"><h2>${best ? 'New personal best!' : 'Run over'}</h2><p>${sc} points, level ${W.level} of ${LAST}.${best ? ` That puts you ${ordinal(at)} on the board.` : ` Your best is ${Online.mine('c')}.`}</p><div class="menu"><button data-a="n">New run</button><button data-a="i">Infinity mode</button><button data-a="s">High scores</button><button data-a="m">Main menu</button></div></div>`, { n: () => start(), i: startInf, s: () => { demo(); scores(menu); }, m: menu });
+    state = 'over'; const sc = Math.round(S.score), who = S.who; Online.note('c', sc); store.del('save'); const next = id => afterRun('c', id, [['New run', () => pick(w => start({ who: w }))], ['Infinity mode', () => start({ level: LAST + 1, who })], ['Main menu', menu]]);
+    if (sc < 1) return menu(); sign('c', sc, S.rid, next);
   }
 
   /* ---------- simulation tick ---------- */
   function tick(dt) {
-    if (state === 'play' || state === 'dying' || state === 'menu') {
-      const n = Math.max(1, Math.round(dt * 120)), h = dt / n;
-      for (let i = 0; i < n && state !== 'over'; i++) W.update(h, state === 'menu' ? null : state === 'play' ? readInput(i === 0) : noInput());
-      const P = W.player;
-      if (state === 'play') { S.score += Math.max(0, P.x - S.dist) / 12; S.dist = P.x; S.level = W.level;
-        const ahead = new Set(W.bots.filter(b => b.x > P.x).map(b => b.name)); if (prevAhead) for (const b of W.bots) if (prevAhead.has(b.name) && !ahead.has(b.name) && W.time - (lastTake[b.name] || -9) > 8) { lastTake[b.name] = W.time; S.score += 100; pop(`Passed ${b.name} +100`, '#b9f5c0', P.x + 40, sy(P) - 150); } prevAhead = ahead; }
-      if (state === 'dying' && (overT -= dt) <= 0) gameOver();
-      Sound.roll(state !== 'play' || W.count > 0 || P.tumble > 0 ? 0 : P.grind ? 0.12 : P.ground && P.mode === 'road' ? 0.2 : 0.02);
-      theme = mixTheme(theme, themeOf(W.level), Math.min(1, dt * 0.9));
-      lead = lerp(lead, P.leap > 0 ? LEAD + 140 : LEAD, Math.min(1, dt * 2.5)); cam = P.x - lead;
-      if (P.leap > 0) puff(P.x - 30, sy(P) - 10, 2, Math.random() < 0.5 ? '#8ff0ff' : '#ffffff', 130);
-      for (const r of W.riders) if (r.grind && Math.random() < 0.5 && Math.abs(r.x - P.x) < 1000) parts.push({ x: r.x - 14, y: sy(r), vx: -80 - Math.random() * 160, vy: -Math.random() * 150, t: 0.3, s: 2.4, col: '#ffd76a' });
-      for (const q of parts) { q.t -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 520 * dt; } parts = parts.filter(q => q.t > 0);
-      for (const q of pops) { q.t -= dt; q.y -= 38 * dt; q.x += P.v * dt; } pops = pops.filter(q => q.t > 0);
-      if (flying) { flying.x += flying.vx * dt; flying.vy -= 1500 * dt; flying.y = Math.max(0, flying.y + flying.vy * dt); if (!flying.y) flying.vy *= -0.4; flying.rot += dt * 11; flying.vx *= 0.985; }
-      if (banner && (banner.d -= dt) <= 0) banner = null; shake = Math.max(0, shake - 30 * dt);
-      for (const f of flake) { f.y += (40 + f.s * 32) * dt * (1 + theme.fall * 0.3); f.x -= (P.v * 0.25 * f.s * 0.5 + 20 + theme.fall * 70) * dt; if (f.y > VH) f.y = -5; if (f.x < -5) f.x += VW + 10; }
+    if (state !== 'play' && state !== 'dying' && state !== 'menu' && state !== 'camp') return;
+    clock += dt; const n = Math.max(1, Math.round(dt * 120)), h = dt / n;
+    for (let i = 0; i < n && state !== 'over'; i++) W.update(h, state === 'menu' ? null : state === 'play' ? readInput(i === 0) : noInput());
+    const P = W.player;
+    if (state === 'play') {
+      S.score += Math.max(0, P.x - S.dist) / 12; S.dist = P.x; S.level = W.level; if (P.grind && P.bal > 0.6) S.score += 60 * dt;
+      const ahead = {}; for (const b of W.bots) { const a = ahead[b.kind] = b.x > P.x; if (prevAhead && prevAhead[b.kind] !== a && !b.place && W.count <= 0 && W.time - (lastTake[b.kind] || -9) > 6) { lastTake[b.kind] = W.time; if (!a) { S.score += 100; pop(`Passed ${b.name} +100`, '#b9f5c0', P.x + 40, sy(P) - 150); Sound.play('pass'); } else if (Math.random() < 0.6) speak(b, any(BYE), 1.8); } } prevAhead = ahead;
+      const L = W.cur(); if (L.x1 - P.x < L.v * 22) Bg.prepare(W.level + 1);
     }
+    if (state === 'dying' && (overT -= dt) <= 0) gameOver();
+    if (state === 'camp' && !talk && W.camp && W.camp.t > 2) { const r = W.order[Math.floor(Math.random() * W.order.length)]; if (r && !r.human) speak(r, LINES[r.kind][r.place < P.place ? 0 : 1], 3); }
+    if (talk && ((talk.d -= dt) <= 0 || talk.r.x < cam - 40)) talk = null;
+    if (state === 'play' || state === 'dying') Sound.roll(W.count > 0 || P.tumble > 0 || P.climb ? 0 : P.grind ? 0.12 : P.ground && P.mode === 'road' ? 0.2 : 0);
+    Bg.step(dt, W.level);
+    const want = state === 'camp' ? P.x - (W.camp ? W.levels.find(L => L.n === W.camp.n).x1 - (PHONE ? 70 : -35) : cam) : P.leap > 0 ? LEAD + 140 : LEAD; lead = lerp(lead, want, Math.min(1, dt * 2.5)); cam = snap(P.x - lead);
+    if (P.leap > 0) puff(P.x - 30, sy(P) - 10, 2, Math.random() < 0.5 ? '#8ff0ff' : '#ffffff', 130);
+    for (const r of W.riders) if (r.grind && Math.random() < 0.4 && r.x > cam && r.x < cam + VW) parts.push({ x: r.x - 14, y: sy(r), vx: -80 - Math.random() * 160, vy: -Math.random() * 150, t: 0.3, s: 0.4, col: '#ffd76a' });
+    let j = 0; for (const q of parts) { q.t -= dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 520 * dt; if (q.t > 0) parts[j++] = q; } parts.length = j;
+    j = 0; for (const q of pops) { q.t -= dt; q.y -= 38 * dt; q.x += P.v * dt; if (q.t > 0) pops[j++] = q; } pops.length = j;
+    if (flying) { flying.x += flying.vx * dt; flying.vy -= 1500 * dt; flying.y = Math.max(0, flying.y + flying.vy * dt); if (!flying.y) flying.vy *= -0.4; flying.rot += dt * 11; flying.vx *= 0.985; }
+    if (banner && (banner.d -= dt) <= 0) banner = null; shake = Math.max(0, shake - 30 * dt);
+    const fall = Bg.fall; for (const f of flake) { f.y += (40 + f.s * 90) * dt * (1 + fall * 0.3); f.x -= (P.v * 0.32 * f.s + 20 + fall * 70) * dt; if (f.y > VH + OY) f.y = OY - 8; if (f.x < -8) f.x += VW + 16; }
   }
 
   /* ---------- drawing ---------- */
-  const text = (t, x, y, size, col, al, w) => { c.font = `${w || 800} ${size}px ${FONT}`; c.textAlign = al || 'left'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(16,26,52,.8)'; c.lineWidth = size * 0.2; c.strokeText(t, x, y); c.fillStyle = col || '#fff'; c.fillText(t, x, y); };
-  function poseOf(r) {
-    const m = r.tumble > 0 ? 'tumble' : r.leap > 0 ? 'leap' : r.mode === 'bank' ? (r.ground && r.depth >= 1 ? 'run' : 'runair') : r.grind ? 'grind' : r.duck > 0 ? 'duck' : r.ground ? 'ride' : 'air';
-    let tilt = 0; if (r.leap > 0) tilt = -0.22 + 0.4 * (1 - r.leap / r.leapT); else if (r.ramp) tilt = -0.38; else if (m === 'air') tilt = clamp(-r.vy / 2600, -0.3, 0.25);
-    return { mode: m, t: r.t, v: r.v, bal: r.bal, trick: Math.max(0, r.trick) / 0.36, spin: r.spin, tilt, push: r.human && held('right') && state === 'play' };
-  }
   function rider(r) {
     const x = r.x - cam, y = sy(r); if (x < -120 || x > VW + 120) return;
-    const base = lerp(GY + r.lane, GY - BANK_H + 5, r.depth), k = Math.max(0.3, 1 - (base - y) / 260); ell(c, x, base + 1, 32 * k, 5.5 * k, 'rgba(12,18,36,.35)');
-    if (r.inv > 0 && r.tumble <= 0 && r.human && Math.floor(r.t * 14) % 2) c.globalAlpha = 0.45;
-    if (r.leap > 0) { c.save(); c.globalCompositeOperation = 'lighter'; for (let i = 0; i < 5; i++) line(c, [[x - 24, y - 18 - i * 17], [x - 130 - 40 * Math.sin(r.t * 30 + i * 2), y - 14 - i * 17]], 'rgba(90,220,255,.4)', 7 - i); c.restore(); }
-    c.save(); c.translate(x, y); drawRider(c, r.kind, poseOf(r)); c.restore(); c.globalAlpha = 1;
-    if (r.tumble > 0) for (let i = 0; i < 4; i++) { const a = r.t * 6 + i * 1.57; text('★', x + Math.cos(a) * 34, y - 88 + Math.sin(a) * 9, 17, '#ffe27a', 'center'); }
-    if (r.human && r.grind) { const w = 78; rr(c, x - w / 2 - 3, y - 122, w + 6, 14, 7, 'rgba(16,26,52,.8)'); rr(c, x - w / 2, y - 119, Math.max(6, w * r.bal), 8, 4, r.bal > 0.55 ? '#6fe08a' : r.bal > 0.3 ? '#ffd34d' : '#ff5a5a'); if (r.bal < 0.7) keycap(KN.jump, x, y - 146, true); }
+    const base = lerp(GY + r.lane, GY - BANK_H + 5, r.depth), k = Math.max(0.3, 1 - (base - y) / 260); if (!r.climb) put(c, OB.shadow, x, base + 1, 0.84 * k, 0.7 * k);
+    if (r.leap > 0) { c.fillStyle = 'rgba(110,225,255,.45)'; for (let i = 0; i < 5; i++) c.fillRect(x - 130 - 40 * Math.sin(r.t * 30 + i * 2), y - 18 - i * 17, 106, 6 - i); }
+    if (r.human && r.draft && r.ground && state === 'play') { c.fillStyle = 'rgba(255,255,255,.55)'; for (let i = 0; i < 4; i++) { const q = mod(r.t * 2.6 + i * 0.27, 1); c.fillRect(x + 66 - q * 150, y - 16 - i * 22, 46, 2.4); } }
+    if (r.inv > 0 && r.tumble <= 0 && r.human && Math.floor(r.t * 14) % 2) c.globalAlpha = 0.45; paintRider(c, r, x, y); c.globalAlpha = 1;
+    if (r.tumble > 0) for (let i = 0; i < 4; i++) { const a = r.t * 6 + i * 1.57; put(c, OB.star, x + Math.cos(a) * 34, y - 92 + Math.sin(a) * 9); }
+    if (S.lead === r.kind && state !== 'menu' && !r.tumble && W.level <= LAST) put(c, OB.crown, x + 6, y - 116);
+    if (r.human && r.grind) meter(r, x, y);
   }
-  function keycap(k, x, y, hot) { const f = hot ? 1 + 0.08 * Math.sin(performance.now() / 60) : 1; c.save(); c.translate(x, y); c.scale(f, f); c.font = `800 21px ${FONT}`; const w = Math.max(38, c.measureText(k).width + 24); rr(c, -w / 2, -15, w, 36, 8, hot ? '#2f8a4e' : '#a98d5c'); rr(c, -w / 2, -19, w, 34, 8, hot ? '#7dee9d' : '#fff7e0'); c.fillStyle = '#2c2118'; c.textAlign = 'center'; c.fillText(k, 0, 6); c.restore(); }
+  /* Rail balance: keep the marker in the green, steer against the lean. */
+  function meter(r, x, y) {
+    const w = 128, yy = y - 134, a = Math.abs(r.lean); c.fillStyle = 'rgba(16,26,52,.82)'; c.fillRect(x - w / 2 - 4, yy, w + 8, 18); c.fillStyle = '#e5484d'; c.fillRect(x - w / 2, yy + 4, w, 10); c.fillStyle = '#ffd34d'; c.fillRect(x - w * 0.35, yy + 4, w * 0.7, 10); c.fillStyle = '#5fd07c'; c.fillRect(x - w * 0.17, yy + 4, w * 0.34, 10);
+    c.fillStyle = '#fff'; c.fillRect(x + clamp(r.lean, -1, 1) * w / 2 - 3, yy - 4, 6, 26); if (a > 0.2 && state === 'play') { const s = r.lean > 0 ? -1 : 1; keycap(c, s < 0 ? KN.left : KN.right, x + s * (w / 2 + 34), yy + 10, true, clock); }
+  }
   function hints() {
-    const P = W.player; if (state !== 'play' || P.tumble > 0 || P.leap > 0 || opt.hints === 'off') return; const know = t => opt.hints === 'auto' && (seen[t] || 0) >= 5;
-    const J = P.v * HALF_AIR;
+    const P = W.player; if (state !== 'play' || P.tumble > 0 || P.leap > 0) return;
+    if (P.climb) { const o = P.climb, stop = o.peek && P.ch < o.peek.y && P.ch + CLIMB_STEP * 1.5 > o.peek.y - 92 && peekOut(o, W.time) > 0; if (stop) label(c, 'WAIT!', P.x - cam, sy(P) - 122, 24, '#ffb3a8'); else keycap(c, KN.up, P.x - cam, sy(P) - 122, true, clock); return; }
+    if (opt.hints === 'off') return; const know = t => opt.hints === 'auto' && (seen[t] || 0) >= 5, J = P.v * HALF_AIR, key = (t, x, y, hot) => keycap(c, t, x, y, hot, clock);
     if (P.mode === 'bank') {
-      for (const o of W.near(P.x - 30, P.x + 30)) if (o.type === 'tunnel') { for (const b of o.bank) { const d = b.x + b.w / 2 - P.x; if (!know('bank') && !P.ghost.has(b) && d > -20 && d < 800) keycap(KN.jump, b.x + b.w / 2 - cam, GY - BANK_H - b.h - 40, d < J * 1.3); } if (P.x > o.x + o.w - P.v * 0.3) keycap(KN.up, P.x - cam, sy(P) - 124, P.x > o.x + o.w); else keycap(KN.up, o.x + o.w + 60 - cam, GY - BANK_H - 60, false); } return;
+      for (const o of W.near(P.x - 30, P.x + 30)) if (o.type === 'tunnel') { for (const b of o.bank) { const d = b.x + b.w / 2 - P.x; if (!know('bank') && !P.ghost.has(b) && d > -20 && d < 800) key(KN.jump, b.x + b.w / 2 - cam, GY - BANK_H - b.h - 40, d < J * 1.3); } if (P.x > o.x + o.w - P.v * 0.3) key(KN.up, P.x - cam, sy(P) - 124, P.x > o.x + o.w); else key(KN.up, o.x + o.w + 60 - cam, GY - BANK_H - 60, false); } return;
     }
     for (const o of W.near(P.x + 5, P.x + 950)) {
-      const a = ACTION[o.type]; if (!a || know(o.type) || P.ghost.has(o) || P.grind === o) continue; let x = o.x + Math.min(o.w / 2, 60), y = GY - o.h - 60, d = o.x - P.x, hot;
-      if (o.type === 'stoat') { const m = stoatMeets(o, o.bx - P.x, Math.max(60, P.v), W.time); if (o.bx - P.x > 520 || o.bx < P.x) continue; keycap(m ? KN.brake : 'GO!', o.bx - cam, GY - 142, m); continue; }
+      if (o.type === 'rail' && o.perch && P.grind === o) { const d = o.x + o.perch - P.x; if (d > -10) key(KN.jump, o.x + o.perch - cam, GY - o.h - 76, d < P.v * 0.42); continue; }
+      const a = ACTION[o.type]; if (!a || know(o.type) || P.ghost.has(o) || P.grind === o) continue; let x = o.x + Math.min(o.w / 2, 60), y = GY - o.h - 60, d = o.x - P.x, hot, t = a;
+      if (o.type === 'stoat') { const m = stoatMeets(o, o.bx - P.x, Math.max(60, P.v), W.time); if (o.bx - P.x > 520 || o.bx < P.x) continue; key(m ? KN.brake : 'GO!', o.bx - cam, GY - 142, m); continue; }
       if (o.type === 'ball') { x = o.bx; d = o.bx - P.x; hot = d < (P.v - o.vx) * HALF_AIR * 1.3; y -= 14; }
+      else if (o.type === 'fort') { if (!o.state || o.state > 2) continue; t = o.high ? KN.duck : KN.jump; x = o.state === 2 ? o.bx : o.fx; d = o.bx - P.x; y = GY - 176; hot = o.state === 2 && d < (P.v + 300) * HALF_AIR * 1.3; }
+      else if (o.type === 'climb') { x = o.x + 20; y = GY - 150; hot = d < o.lead; }
       else if (o.type === 'rail') hot = d < P.v * 0.95; else if (a === KN.jump) { x = o.x + o.w / 2; d = x - P.x; hot = d < J * 1.3; y = GY - 118; } else if (a === KN.duck) { x = o.type === 'swing' ? o.cx : o.x + o.w / 2; y = GY - 196; hot = d < 150; } else if (a === KN.up) { x = o.x + 30; y = GY - 140; hot = d < o.lead; } else { x = o.x + o.w / 2; y = GY - 60; hot = false; }
-      if (x + 40 > P.x) keycap(a, x - cam, y, hot && d > -30);
+      if (x + 40 > P.x) key(t, x - cam, y, hot && d > -30);
     }
   }
+  /* The HUD has its own canvas and is repainted eight times a second. */
   function hud() {
-    const P = W.player, L = W.cur();
-    const R = VW / HZ, I = inf(), big = I ? `${metres()} m` : String(Math.round(S.score)); c.save(); c.scale(HZ, HZ);
-    text(big, 28, 50, I ? 46 : 36, I ? '#9ff0ff' : '#fff'); if (S.combo >= 5 && !I) text(`x${1 + Math.min(4, Math.floor(S.combo / 5))}`, 36 + c.measureText(big).width, 50, 24, '#ffe27a');
-    if (I) text(`best ${Math.max(Online.mine('i'), metres())} m`, 28, 87, 19); else for (let i = 0; i < MAX_HEARTS; i++) drawHeart(c, 42 + i * 34, 80, 1.25, i < S.hearts);
-    drawAcorn(c, 160, 80, 0); text(`${S.acorns}/${ACORNS_PER_HEART}`, 176, 87, 19);
-    drawDiamond(c, 42, 122, 1.15, W.time); text(`${P.diamonds}`, 64, 130, 23); if (P.diamonds > 0) { text(PHONE ? '' : 'press E', 92 + (P.diamonds > 9 ? 12 : 0), 129, 17, '#bff3ff'); }
-    text(ordinal(W.rank(P)), R - 28, 58, 46, W.rank(P) === 1 ? '#ffe27a' : '#fff', 'right'); text(I ? `Zone ${W.level - LAST}` : `Level ${W.level} of ${LAST}`, R - 28, 86, 20, '#fff', 'right');
+    const c = h2, P = W.player, L = W.cur(), k = hv.height / HUD_H; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, hv.width, hv.height); if (state === 'camp' || state === 'menu') return; c.setTransform(k * HZ, 0, 0, k * HZ, 0, 0);
+    const text = (...a) => textTo(c, ...a), R = VW / HZ, I = inf(), big = I ? `${metres()} m` : String(Math.round(S.score)), rk = W.rank(P);
+    text(big, 28, 46, I ? 42 : 34, I ? '#9ff0ff' : '#fff'); if (S.combo >= 5 && !I) text(`x${1 + Math.min(4, Math.floor(S.combo / 5))}`, 36 + c.measureText(big).width, 46, 24, '#ffe27a');
+    if (I) text(`best ${Math.max(Online.mine('i'), metres())} m`, 28, 80, 19); else for (let i = 0; i < MAX_HEARTS; i++) drawHeart(c, 42 + i * 34, 72, 1.2, i < S.hearts);
+    drawAcorn(c, 160, 74); text(`${S.acorns}/${ACORNS_PER_HEART}`, 176, 80, 19);
+    rr(c, 26, 96, 132, 18, 9, 'rgba(16,26,52,.7)'); rr(c, 30, 100, Math.max(8, 124 * P.en), 10, 5, P.tired ? '#ff7a6a' : P.draft ? '#9ff0ff' : '#ffc94d'); text(P.draft ? 'slipstream' : 'energy', 168, 112, 17, P.draft ? '#9ff0ff' : '#fff');
+    if (P.diamonds && !PHONE) { drawDiamond(c, 42, 134, 0.95); text(`${P.diamonds}`, 62, 141, 20); text('press E', 84 + (P.diamonds > 9 ? 12 : 0), 140, 16, '#bff3ff'); }
+    text(ordinal(rk), R - 28, 54, 44, rk === 1 ? '#ffe27a' : '#fff', 'right'); text(I ? `Zone ${W.level - LAST}` : `Level ${W.level} of ${LAST}`, R - 28, 80, 19, '#fff', 'right');
     const bw = Math.min(620, R - 560), bx = R / 2 - bw / 2 + 20, at = x => bx + bw * clamp((x - L.x0) / (L.x1 - L.x0), 0, 1); rr(c, bx - 6, 32, bw + 12, 16, 8, 'rgba(16,26,52,.65)'); rr(c, bx, 37, Math.max(6, at(P.x) - bx), 6, 3, '#7dd8f0');
-    for (const s of L.saves) { const x = at(s.x); line(c, [[x, 50], [x, 26]], '#fff', 2.5); poly(c, [[x, 24], [x + 13, 29], [x, 34]], s.hit ? '#3fbf7f' : '#e2963a'); } drawDiamond(c, bx + bw + 4, 40, 0.95);
-    for (const r of [...W.bots, P]) drawFace(c, r.kind, at(r.x), 41, r.human ? 0.95 : 0.66); c.restore();
+    for (const s of L.saves) { const x = at(s.x); line(c, [[x, 50], [x, 26]], '#fff', 2.5); poly(c, [[x, 24], [x + 13, 29], [x, 34]], s.hit ? '#3fbf7f' : '#e2963a'); }
+    for (const r of [...W.bots, P]) drawFace(c, r.kind, at(r.x), 41, r.human ? 0.95 : 0.66);
     if (PHONE) { const g = $('#gem'), v = String(P.diamonds); if (g.dataset.n !== v) { g.dataset.n = v; g.classList.toggle('none', !P.diamonds); g.querySelector('b').textContent = v; } }
   }
-  function render() {
-    c.setTransform(cv.width / VW, 0, 0, cv.height / VH, 0, 0); c.globalAlpha = 1; if (OY) c.translate(0, -OY); if (shake > 0) { c.translate(VW / 2 + (Math.random() - 0.5) * shake, VH / 2 + (Math.random() - 0.5) * shake); c.scale(1.025, 1.025); c.translate(-VW / 2, -VH / 2); }
-    const time = W.time; drawBackdrop(c, cam, theme, time);
-    const obs = [...W.near(cam - 300, cam + VW + 200)], at = (x, y, f) => { c.save(); c.translate(x - cam, y); f(); c.restore(); };
-    for (const L of W.levels) for (const s of L.saves) if (Math.abs(s.x - cam - VW / 2) < 1100) at(s.x, GY, () => drawSave(c, s, time));
-    for (const o of obs) if (o.type === 'tunnel') at(o.x, GY, () => drawBank(c, o, theme));
-    drawRoad(c, cam, theme);
-    for (const L of W.levels) if (Math.abs(L.x1 - cam - VW / 2) < 1100) at(L.x1, GY, () => { for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) { c.fillStyle = (i + j) % 2 ? '#fff' : '#22283a'; c.fillRect(-14 + j * 14, -38 + i * 13, 14, 13); } drawArch(c, '', false); });
-    for (const o of obs) if (o.type === 'ice') at(o.x, GY, () => drawObsBack(c, o, time)); for (const o of obs) if (o.type !== 'ice') at(o.x, GY, () => drawObsBack(c, o, time));
-    for (const L of W.levels) for (const a of L.acorns) if (!a.got && a.x > cam - 20 && a.x < cam + VW + 20) drawAcorn(c, a.x - cam, GY - a.y - (a.bank ? BANK_H - 5 : 0), time);
-    for (const o of obs) if (o.type === 'stoat' && o.z < 0.3) at(o.bx, GY, () => stoatAt(c, o, 0, time));
-    const rs = [...W.riders].sort((a, b) => a.lane - b.lane);
-    for (const r of rs) if (r.mode === 'bank' && r.tumble <= 0 || r.mode === 'bank' && r.depth > 0.5) at(r.x, GY + r.lane, () => drawBoard(c, r.kind, r.t * r.v / 8));
-    for (const o of obs) if (o.type === 'snow' || o.type === 'rail' || o.type === 'high' || o.type === 'tunnel') continue; else at(o.x, GY, () => drawObsFront(c, o, time, theme));
-    for (const r of rs) if (r.depth < 0.5 && !r.human) rider(r);
-    for (const r of rs) if (r.depth < 0.5 && r.human) rider(r);
-    if (flying) { c.save(); c.translate(flying.x - cam, GY - flying.y - 8); c.rotate(flying.rot); c.translate(0, 12); drawBoard(c, 'human', 0); c.restore(); }
-    for (const o of obs) if (o.type === 'snow' || o.type === 'rail' || o.type === 'high' || o.type === 'tunnel') at(o.x, GY, () => drawObsFront(c, o, time, theme));
+  function render(dt) {
+    c.setTransform(RS, 0, 0, RS, 0, 0); c.globalAlpha = 1; if (OY) c.translate(0, -OY); if (shake > 0) { c.translate(VW / 2 + (Math.random() - 0.5) * shake, VH / 2 + (Math.random() - 0.5) * shake); c.scale(1.025, 1.025); c.translate(-VW / 2, -VH / 2); }
+    const time = W.time, obs = W.near(cam - 300, cam + VW + 200), on = (x, m) => x > cam - m && x < cam + VW + m;
+    Bg.back(c, cam, time, () => {
+      for (const o of obs) if (o.type === 'tunnel') bankAt(c, o, o.x - cam);
+      for (const L of W.levels) { if (L.n <= LAST && on(L.x1 + 440, 500)) { put(c, OB.camp, L.x1 + 60 - cam, 520); put(c, OB.fire[Math.floor(clock * 11) % 6], L.x1 + 450 - cam, 520); put(c, Sprites.glow, L.x1 + 330 - cam, 365, 0.94, 0.94); } for (const s of L.saves) if (on(s.x, 200)) { put(c, OB.flag[s.hit ? 1 : 0][Math.floor(clock * 7) % 6], s.x - cam, GY); put(c, Sprites.glow, s.x - cam - 134, GY - 185); } }
+    });
+    if (W.levels[0].n > 1 && W.levels[0].n <= LAST + 1 && on(W.levels[0].x0 + 440, 500)) { const x = W.levels[0].x0; put(c, OB.camp, x + 60 - cam, 520); put(c, OB.fire[Math.floor(clock * 11) % 6], x + 450 - cam, 520); }
+    for (const L of W.levels) if (on(L.x1, 200)) put(c, arch('', false), L.x1 - cam, GY);
+    for (const o of obs) if (o.type === 'ice') obsBack(c, o, o.x - cam, time); for (const o of obs) if (o.type !== 'ice') obsBack(c, o, o.x - cam, time);
+    for (const L of W.levels) if (L.x1 > cam && L.x0 < cam + VW) for (const a of L.acorns) if (!a.got && a.x > cam - 20 && a.x < cam + VW + 20) put(c, OB.acorn, a.x - cam, GY - a.y - (a.bank ? BANK_H - 5 : 0) + Math.sin(clock * 4 + a.x * 0.02) * 3);
+    for (const o of obs) if (o.type === 'stoat' && o.z < 0.3) stoatAt(c, o, o.bx - cam, time);
+    const rs = W.riders.slice().sort((a, b) => a.lane - b.lane), near = o => o.type === 'snow' || o.type === 'rail' || o.type === 'high' || o.type === 'tunnel';
+    for (const r of rs) if (r.mode === 'bank' && (r.tumble <= 0 || r.depth > 0.5) && on(r.x, 60)) put(c, boards[r.kind], r.x - cam, GY + r.lane);
+    for (const o of obs) if (!near(o)) obsFront(c, o, o.x - cam, time);
+    for (const r of rs) if (r.depth < 0.5 && !r.human) rider(r); for (const r of rs) if (r.depth < 0.5 && r.human) rider(r);
+    if (flying) { c.save(); c.translate(flying.x - cam, GY - flying.y - 8); c.rotate(flying.rot); put(c, boards[W.player.kind], 0, 12); c.restore(); }
+    for (const o of obs) if (near(o)) obsFront(c, o, o.x - cam, time);
     for (const r of rs) if (r.depth >= 0.5) rider(r);
-    for (const q of parts) { c.globalAlpha = Math.min(1, q.t * 3); c.fillStyle = q.col; c.beginPath(); c.arc(q.x - cam, q.y, q.s, 0, TAU); c.fill(); } c.globalAlpha = 1;
-    for (const L of W.levels) if (Math.abs(L.x1 - cam - VW / 2) < 1100) at(L.x1, GY, () => drawArch(c, L.n >= LAST ? (L.n === LAST ? 'INFINITY' : `ZONE ${L.n + 1 - LAST}`) : `LEVEL ${L.n + 1}`, true));
-    drawForeground(c, cam, theme); if (OY) { c.fillStyle = rgb(mix(theme.snow, theme.f1, 0.4)); c.fillRect(0, VH - 1, VW, OY + 8); }
-    for (const o of obs) if (o.type === 'stoat' && o.z >= 0.3) at(o.bx, GY, () => stoatAt(c, o, 0, time));
-    if (theme.tint[0] < 254 || theme.tint[1] < 254) { c.globalCompositeOperation = 'multiply'; c.fillStyle = rgb(theme.tint); c.fillRect(-20, -20, VW + 40, VH + 40 + OY); c.globalCompositeOperation = 'source-over'; }
-    c.globalCompositeOperation = 'lighter'; c.globalAlpha = clamp((262 - theme.tint[1]) / 70, 0.12, 0.8); for (const L of W.levels) for (const s of L.saves) if (Math.abs(s.x - cam - VW / 2) < 1100) c.drawImage(Sprites.glow, s.x - cam - 146, GY - 190, 280, 260); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-    c.fillStyle = 'rgba(255,255,255,.85)'; const n = Math.min(flake.length, 60 + theme.fall * 40); for (let i = 0; i < n; i++) { const f = flake[i]; c.beginPath(); c.arc(f.x + Math.sin(time * 1.5 + f.p) * 9, f.y, f.s, 0, TAU); c.fill(); }
-    if (theme.fall > 1.6) { c.fillStyle = `rgba(228,236,244,${(theme.fall - 1.6) * 0.13})`; c.fillRect(0, 0, VW, VH + OY); }
+    for (const q of parts) { c.globalAlpha = Math.min(1, q.t * 3); put(c, dot(q.col), q.x - cam, q.y, q.s, q.s); } c.globalAlpha = 1;
+    for (const L of W.levels) if (on(L.x1, 200)) put(c, arch(L.n <= LAST ? 'GOAL' : `ZONE ${L.n + 1 - LAST}`, true), L.x1 - cam, GY);
+    Bg.front(c, cam);
+    for (const o of obs) if (o.type === 'stoat' && o.z >= 0.3) stoatAt(c, o, o.bx - cam, time);
+    Bg.tint(c); const fall = Bg.fall, n = Math.min(flake.length, (PHONE ? 22 : 60) + fall * (PHONE ? 15 : 28)); for (let i = 0; i < n; i++) { const f = flake[i]; put(c, OB.flake, f.x + Math.sin(clock * 1.5 + f.p) * 9, f.y, f.s, f.s); }
+    if (fall > 1.6) { c.fillStyle = `rgba(228,236,244,${(fall - 1.6) * 0.13})`; c.fillRect(0, 0, VW, VH + OY); }
+    if (talk && on(talk.r.x, 40)) bubble(c, talk.t, clamp(talk.r.x - cam, 130, VW - 140), sy(talk.r) - 122);
     if (state === 'menu') return;
-    c.setTransform(cv.width / VW, 0, 0, cv.height / VH, 0, 0); c.translate(0, -OY); hints();
-    for (const q of pops) { c.globalAlpha = Math.min(1, q.t * 2.5); text(q.txt, clamp(q.x - cam, 150, VW - 200), q.y, 22, q.col, 'center'); } c.globalAlpha = 1; c.translate(0, OY); hud();
-    if (W.count > 0) text(String(Math.ceil(W.count / 0.8)), VW / 2, 350, 130, '#fff', 'center');
-    if (banner && !(W.count > 0 && banner.m < 1)) { const a = Math.min(1, banner.d * 3, (banner.m - banner.d) * 5 + 0.05); c.globalAlpha = Math.max(0, a); text(banner.t, VW / 2, 176, 52, '#fff', 'center'); if (banner.sub) text(banner.sub, VW / 2, 212, 23, '#ffe9b0', 'center'); c.globalAlpha = 1; }
+    c.setTransform(RS, 0, 0, RS, 0, 0); c.translate(0, -OY); hints();
+    for (const q of pops) { c.globalAlpha = Math.min(1, q.t * 2.5); label(c, q.txt, clamp(q.x - cam, 170, VW - 220), q.y, 22, q.col); } c.globalAlpha = 1; c.translate(0, OY);
+    if ((hudT -= dt) <= 0 || state === 'camp') { if (hudT <= 0) hud(); if (hudT <= 0) hudT = 0.12; }
+    if (W.count > 0 && state === 'play') label(c, String(Math.ceil(W.count / 0.8)), VW / 2, 370, 130, '#fff');
+    if (banner && !(W.count > 0 && banner.m < 1)) { const a = clamp(Math.min(banner.d * 3, (banner.m - banner.d) * 5 + 0.05), 0, 1); c.globalAlpha = a; label(c, banner.t, VW / 2, 206, 52, '#fff'); if (banner.sub) label(c, banner.sub, VW / 2, 242, 23, '#ffe9b0'); c.globalAlpha = 1; }
   }
-  function resize() {
-    const st = $('#stage'), w = st.clientWidth, h = st.clientHeight, d = Math.min(devicePixelRatio || 1, 2);
-    if (PHONE) VW = Math.round(clamp(VH * w / Math.max(1, h), 1080, 1750));
-    cv.height = Math.round(clamp(h * d, 360, PHONE ? 720 : 1080)); cv.width = Math.round(cv.height * VW / VH);
-  }
-  addEventListener('resize', resize);
 
-  buildSprites(); resize(); saveOpt(); demo(); menu(); Online.sync();
+  /* ---------- screen size and speed ---------- */
+  let quality = 1, ema = 16, judged = 0, before = 0;
+  function resize() {
+    const st = $('#stage'), w = st.clientWidth, h = st.clientHeight, d = Math.min(devicePixelRatio || 1, 2), old = VW; if (!w || !h) return;
+    if (PHONE) VW = Math.round(clamp(VH * w / h, 1080, 1750));
+    const H = Math.round(clamp(h * d, 360, PHONE ? 720 : 1080) * quality), Wd = Math.round(H * VW / VH); if (cv.height !== H || cv.width !== Wd) { cv.height = H; cv.width = Wd; } RS = H / VH;
+    const hh = Math.round(Math.min(h * d, 1080) * HUD_H / VH), hw = Math.round(hh * VW / HUD_H); if (hv.height !== hh || hv.width !== hw) { hv.height = hh; hv.width = hw; } hudT = 0;
+    if (old !== VW && W) Bg.reset();
+  }
+  addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 250));
+  /* Slow phone? Draw fewer pixels. If that does not help (power saving caps the frame rate), go back and stop trying. */
+  function watch(ms) { ema += (ms - ema) * 0.03; if (state !== 'play' || quality === 0 || (judged += ms) < 3500) return; judged = 0; if (before) { if (ema > before * 0.88) { quality = Math.min(1, quality / 0.8); before = -1; resize(); } else before = 0; } if (before === 0 && ema > 21 && quality > 0.6) { before = ema; quality *= 0.8; resize(); } }
+
+  buildSprites(); buildObstacles(); Bg.init(); resize(); saveOpt(); demo(); menu(); Online.sync();
   let last = performance.now(), manual = false;
-  function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!manual) { if (dt > 0) tick(dt); render(); } requestAnimationFrame(frame); }
+  function frame(now) {
+    requestAnimationFrame(frame); const ms = now - last; if (PHONE && ms < (state === 'menu' ? 30 : 10.5)) return;     // 60 a second is plenty; the menu gets 30
+    last = now; if (manual || state === 'pause' || state === 'over') return; const dt = Math.min(0.05, ms / 1000); if (dt > 0) tick(dt); render(dt); if (ms < 200) watch(ms);
+  }
   requestAnimationFrame(frame);
-  // Small hook for automated checks (tests/).
-  window.FW = { get W() { return W; }, get S() { return S; }, get state() { return state; }, start, menu, metres, step(sec, ai) { manual = true; for (let t = 0; t < sec && (state === 'play' || state === 'dying'); t += 1 / 60) { if (ai) { const i = W.think(W.player); down.clear(); edge.clear(); down.add('Space'); for (const [k, v] of [['jump', i.jump || i.q], ['w', i.w]]) if (v) edge.add(k); if (i.duck) down.add('KeyS'); if (i.left) down.add('KeyA'); } tick(1 / 60); } render(); }, live() { manual = false; down.clear(); last = performance.now(); } };
+  // Small hook for automated checks.
+  window.FW = { get W() { return W; }, get S() { return S; }, get state() { return state; }, get down() { return [...down]; }, get perf() { return { ema, quality, w: cv.width, h: cv.height }; }, start, menu, metres, step(sec, ai) { manual = true; for (let t = 0; t < sec && (state === 'play' || state === 'dying' || state === 'camp'); t += 1 / 60) { if (ai) { const i = W.think(W.player); down.clear(); edge.clear(); down.add('Space'); for (const [k, v] of [['jump', i.jump || i.q], ['w', i.w]]) if (v) edge.add(k); if (i.duck) down.add('KeyS'); if (i.left) down.add('KeyA'); if (i.right) down.add('KeyD'); } tick(1 / 60); } hudT = 0; render(0.01); }, live() { manual = false; down.clear(); last = performance.now(); } };
 })();

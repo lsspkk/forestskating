@@ -5,34 +5,35 @@
 const SCORE_URL = 'https://textdb.dev/api/data/98f920e3-625e-4d41-810f-55be93f97726';
 const Online = (() => {
   const LS = 'forestskating.', get = (k, d) => { try { const v = localStorage.getItem(LS + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set = (k, v) => { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) { /* no storage */ } };
-  let id = get('id', null); if (!id) { id = Math.random().toString(36).slice(2, 10); set('id', id); }
-  const cleanName = s => String(s === undefined || s === null ? '' : s).replace(/[^\p{L}\p{N} _.\-!]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12) || 'Skater';
-  /* Everything read from the net is untrusted: keep only well-formed rows, best one per player. */
+  const MAX = 200, newId = () => Math.random().toString(36).slice(2, 10);
+  const cleanName = s => String(s === undefined || s === null ? '' : s).replace(/[^\p{L}\p{N} _.\-!]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+  /* Everything read from the net is untrusted: keep only well-formed, named rows. Every run is its own row. */
   function clean(rows) {
     const best = new Map();
-    if (Array.isArray(rows)) for (const r of rows.slice(0, 500)) {
-      if (!r || typeof r !== 'object') continue; const v = Math.floor(Number(r.v)), i = String(r.i).replace(/[^a-z0-9]/g, '').slice(0, 10);
-      if (!i || !Number.isFinite(v) || v <= 0 || v > 1e8) continue; const old = best.get(i); if (!old || old.v < v) best.set(i, { i, n: cleanName(r.n), v });
+    if (Array.isArray(rows)) for (const r of rows.slice(0, 1000)) {
+      if (!r || typeof r !== 'object') continue; const v = Math.floor(Number(r.v)), i = String(r.i).replace(/[^a-z0-9]/g, '').slice(0, 10), n = cleanName(r.n);
+      if (!i || !n || !Number.isFinite(v) || v <= 0 || v > 1e8) continue; const old = best.get(i); if (!old || old.v < v) best.set(i, { i, n, v });
     }
-    return [...best.values()].sort((a, b) => b.v - a.v).slice(0, 50);
+    return [...best.values()].sort((a, b) => b.v - a.v).slice(0, MAX);
   }
   const parse = t => { let d = null; try { d = JSON.parse(t); } catch (e) { /* empty or damaged board: start over, players refill it */ } return { c: clean(d && d.c), i: clean(d && d.i) }; };
-  let cache = parse(JSON.stringify(get('board', {}))), mine = get('mine', {}), busy = null, status = 'idle';
-  const withMine = b => { const o = {}; for (const k of ['c', 'i']) o[k] = clean([...b[k].filter(r => !(r.i === id && mine[k] && r.v <= mine[k])), ...(mine[k] ? [{ i: id, n: name(), v: mine[k] }] : [])]); return o; };
-  const name = () => cleanName(get('name', 'Skater'));
+  // rows written on this device: kept, so they reach the board later if the net was down
+  let own = parse(JSON.stringify(get('own', {}))), cache = parse(JSON.stringify(get('board', {}))), best = get('mine', {}), busy = null, again = false, status = 'idle';
+  const merged = b => ({ c: clean([...b.c, ...own.c]), i: clean([...b.i, ...own.i]) });
   async function call(opt) { const a = new AbortController(), t = setTimeout(() => a.abort(), 8000); try { const r = await fetch(SCORE_URL, Object.assign({ signal: a.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }, opt)); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.text(); } finally { clearTimeout(t); } }
   async function run() {
     status = 'loading';
     try {
-      // read, merge our own best, write, then look again in case someone else wrote at the same moment
-      for (let k = 0; k < 3; k++) { const remote = parse(await call()), want = withMine(remote); cache = want; set('board', want); if (JSON.stringify(remote) === JSON.stringify(want)) break; await call({ method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(want) }); await new Promise(r => setTimeout(r, 700 + Math.random() * 900)); }
+      // read, add our own rows, write, then look again in case someone else wrote at the same moment
+      for (let k = 0; k < 3; k++) { const remote = parse(await call()), want = merged(remote); cache = want; set('board', want); if (JSON.stringify(remote) === JSON.stringify(want)) break; await call({ method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(want) }); await new Promise(r => setTimeout(r, 700 + Math.random() * 900)); }
       status = 'ok';
     } catch (e) { status = 'offline'; }
   }
+  const sync = () => { if (busy) { again = true; return busy; } busy = run().finally(() => { busy = null; if (again) { again = false; sync(); } }); return busy; };
   return {
-    id, get name() { return name(); }, setName(n) { set('name', cleanName(n)); }, get status() { return status; },
-    sync() { if (!busy) busy = run().finally(() => { busy = null; }); return busy; },
-    submit(k, v) { v = Math.floor(v); if (!(v > (mine[k] || 0))) return false; mine[k] = v; set('mine', mine); return true; },
-    board: k => withMine(cache)[k], mine: k => mine[k] || 0,
+    newId, cleanName, sync, get status() { return status; },
+    note(k, v) { v = Math.floor(v); if (v > (best[k] || 0)) { best[k] = v; set('mine', best); return true; } return false; },
+    write(k, id, n, v) { own[k] = clean([...own[k], { i: id, n, v: Math.floor(v) }]).slice(0, 40); set('own', own); return sync(); },
+    board: k => merged(cache)[k], mine: k => best[k] || 0,
   };
 })();

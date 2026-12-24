@@ -1,0 +1,43 @@
+# Forestskating journal
+
+How this game was made: the prompts about the game, in order and in the original words, with a short note on what came of it. Built with Claude Code.
+
+## 23 December 2026
+
+### 1. The idea
+
+> I want you to make a skateboarding game. sideways scrolling. 4 bots and one human player. They go on asphalt, and some obstacles appear: metallic rails - when on rail you must click Q to stay to hop and stay on it. If high metal rail you must click on A and go under it. Theres piles of snow, that you must jump over sith using spacebar. on background there is snow. The bots are forest animals who can skate. The bots have rough self made skateboards built from forest findings. The game world is constant long run. it has save points. when you move onwards the game becomes harder. and there will be obstaclest that require you to jump into background while board is running you will have to run yourself perhaps above obstacles. Invent few more obstacles, and game menu and high score yourself. There should be moving obstacle that goes back and forth, this obstacle is giant beetle or bug. The human controlled player also has a board made from forest objects, small sticks stones and whatnot. Passing a level gives you diamond, that diamond can make you jump with speed so that you will overtake bots. One map can last few minutes. Output this prompt into some file. Pick some easy platform use whatever engine. make a version for this laptop, it has ubuntu. your purpose is to make a full complete game into some folder here.
+
+**Result:** the first version, called Frostwood Skate. Plain JavaScript on an HTML canvas, with a fox, a moose, a hare and a bear to race against.
+
+## 24 December 2026
+
+### 2. A question
+
+> WHY the game is so smooth?
+
+**Result:** an explanation: drawing in step with the screen, small physics steps, and little work per frame.
+
+### 3. The big remake
+
+> Change the beetle make it move sideways so one has to break and move past it when its giving room. simplify the action buttons move them to one row or use standard wasd and spacebar. give the audio some k-pop idea. change beetle animal lets use small mouselike but bigger hunter animal, smaller than beaver, some winteranimal like that. make the movement slower at start, thers so many levels. make the first levels go faster. when complete, move onto infinity mode, with special music. and add some button that you can jump to infinity mode right away. there you just can see how far you have advanced, and can always move onward. can yoy make the controls such that this game would also work on a phone. i suggest you create another folder and a phone version. it can be total duplicate dont worry about clean code or anything. just make smooth playaple game.  is there some public free service that could be used to save the high score. find one if you can, and use it automatically. if not i have a ubuntu 22 with apache running somewhere, you could make tiny super simple api that does not require any authentication. if some one messes it up then they just do so. it would take some data clean it and save. Rename the game into forestskating. maybe in summertime we will have different graphics. who knows.
+
+**Result:** the game became Forestskating. The beetle became a stoat, the controls moved to WASD and Space, and there are five short levels followed by Infinity mode. New music, a shared high score board and a phone version.
+
+### 4. Next: harder, more varied, better on iPhone
+
+> the player should be able to choose in the start who they are. and if they enter high score they must set their name. Dont offer any name. and show the high score list so that they write their score into list. We want to see lot of names and big lists. On Iphone there's a problem, it zooms instead of allowing to push the buttons fix that. The game is a bit too easy, theres not enough variation of obstacles. Someone wanted that there should be obstacles that need climbing, to xmas trees and other things. that white crittercreaturemouselikeanimal is good, it could make other appearances and obstacles. on phone the game is about to take too much resources, audio should be simplified so that it does not take that much processor. the rails are too easy perhaps two buttons should be used to keep on the rail so that they move the board to left or right and must stay in center. if longer time on rail it should become somehow more difficult. one or two tricks could be made by random in some jumps and whatever movements.
+
+**Result:** built together with entries 5 and 6.
+
+### 5. Priorities for this round
+
+> focus very hard fixing on safari the zoom/button issue and optimize the phone version so that it runs smoothly on modern phones. make a complete improved game on phone and desktop
+
+**Result:** see entry 6.
+
+### 6. Make the race matter
+
+> just focus on making a good game experience. think about stuff. for example how the competitors would matter. in every level there could be in the goal some rest area where you wait for others to come and give points from the order of that level or something. focus on things like this, that create a good game.
+
+**Result:** the Forest Cup. Each of the five levels is its own race, and at the goal there is a rest area with a campfire where everybody arrives one by one, says something, and gets cup points by finishing order. The winner starts the next level in front, the cup leader wears a crown, and a podium ends the cup. Skating behind a rival gives a slipstream, pushing burns energy, and acorns give it back. You choose who you are from eight characters. New obstacles: Christmas trees, log piles and ice walls to climb, and stoats in burrows, in trees, on rails, on sleds and throwing snowballs. Rails are balanced with two buttons, jumps sometimes turn into tricks, and names are written straight into a long high score list. The phone version cancels Safari's zoom on every touch, draws from ready-made images and plays small recorded sound files.
