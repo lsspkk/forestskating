@@ -32,9 +32,9 @@ const BALL_V = -160;
 const PHONE = typeof window !== 'undefined' && !!window.PHONE;
 const KN = PHONE ? { jump: 'JUMP', duck: 'DUCK', up: 'UP', brake: '◀ BRAKE', left: '◀', right: '▶', fire: 'THROW' } : { jump: 'SPACE', duck: 'S', up: 'W', brake: 'A', left: 'A', right: 'D', fire: 'Q' };
 
-/* Five short levels, then endless infinity zones (level 6 and up). */
+/* Five levels, each a longer trip (DURS: seconds), then endless infinity zones (level 6 and up). */
 const LAST = 5, PX_PER_M = 40;
-const SPEEDS = [345, 395, 450, 505, 560], DURS = [55, 65, 75, 90, 100], SAVES = [1, 1, 2, 2, 3];
+const SPEEDS = [345, 395, 450, 505, 560], DURS = [62, 120, 180, 215, 248], SAVES = [1, 3, 4, 5, 6];
 const baseSpeed = n => n <= LAST ? SPEEDS[n - 1] : Math.min(440 + 24 * (n - LAST - 1), 760);
 const levelDur = n => n <= LAST ? DURS[n - 1] : 60;
 const savesIn = n => n <= LAST ? SAVES[n - 1] : 1;
@@ -71,12 +71,12 @@ function genLevel(n, seed = 0) {
     1: ['snow', 'high', 'snow', 'rail', 'hole', 'stoat', 'climb:tree', 'high', 'snow', 'rail', 'hole'],
     2: ['gap', 'climb:pile', 'tunnel', 'rail:perch', 'ramp', 'stoat', 'gap', 'hole', 'high', 'climb:tree'],
     3: ['fort', 'icicle', 'ice', 'climb:peek', 'fort', 'rail:perch', 'icicle', 'stoat', 'tunnel'],
-    4: ['ball', 'climb:ice', 'swing', 'sled', 'high', 'rail:perch', 'fort', 'climb:peek', 'ball', 'stoat'],
-    5: ['sled', 'gap', '+gap', '+gap', 'climb:ice', 'swing', 'rail:perch', 'high', '+snow'],
+    4: ['ball', 'ice', 'climb:ice', 'swing', 'sled', 'high', 'rail:perch', 'fort', 'climb:peek', 'ball', 'stoat'],
+    5: ['sled', 'gap', '+gap', '+gap', 'ice', 'climb:ice', 'swing', 'rail:perch', 'high', '+snow'],
   }[n] || []).slice();
   const pool = [['snow', 4], ['rail', 4], ['high', 3.5], ['stoat', 2.5], ['hole', 3], ['climb', 2.5]];
   if (n >= 2) pool.push(['tunnel', 1.8], ['ramp', 1.4], ['gap', 3]);
-  if (n >= 3) pool.push(['ice', 1.3], ['icicle', 2.5], ['fort', 3]);
+  if (n >= 3) pool.push(['ice', 3], ['icicle', 2.5], ['fort', 3]);
   if (n >= 4) pool.push(['ball', 2], ['sled', 2], ['swing', 2.2]);
   // short tight series: "+" means close behind the one before
   const COMBOS = [['snow', '+high'], ['high', '+snow'], ['hole', '+hole'], ['snow', '+snow', '+high'], ['gap', '+gap', '+gap'], ['high', '+gap'], ['hole', '+high', '+hole']];
@@ -148,7 +148,7 @@ function genLevel(n, seed = 0) {
     tightBy = after || type === 'rail' ? 0 : Math.max(0, gap - 0.78);
     if (gap > 1.7 && rnd() < 0.5 && !after) line(end + v * 0.65, end + v * 0.65 + 190, 26);
     // a pile of ready snowballs now and then, where there is room to grab it
-    if (!after && gap > 1.05 && x > x0 + v * 9 && (!packs.length || end - packs[packs.length - 1].x > v * 9)) packs.push({ x: end + v * Math.min(0.8, gap - 0.45), got: 0 });
+    if (!after && gap > 0.95 && x > x0 + v * 5 && (!packs.length || end - packs[packs.length - 1].x > v * 4)) packs.push({ x: end + v * Math.min(0.8, gap - 0.45), got: 0 });
     x = end + v * gap;
   }
   obs.sort((a, b) => a.x - b.x);
@@ -162,9 +162,9 @@ const TRAIT = {
   human: { regen: 1.6, txt: 'Energy comes back faster' }, fox: { draft: 1.8, txt: 'Strongest slipstream' }, moose: { up: 0.6, txt: 'Up again quickest after a fall' }, hare: { top: 1.025, drain: 1.3, txt: 'Fastest, but tires sooner' },
   bear: { heavy: 0.35, climb: 0.9, txt: 'Snowballs hardly slow it down' }, squirrel: { climb: 1.4, txt: 'Climbs like nothing' }, owl: { glide: 0.6, txt: 'Glides while you hold jump' }, elf: { balls: 2, txt: 'Starts every level with snowballs' },
 };
-const MAX_BALLS = 3;
+const MAX_BALLS = 5;
 /* How good the rivals are: speed over the road's own, growth per level, and how hard they chase or wait. */
-const RIVAL = { base: 0.135, lv: 0.006, chase: 0.0002, wait: 0.0001, max: 1.34 };
+const RIVAL = { base: 0.165, lv: 0.006, chase: 0.0002, wait: 0.0001, max: 1.34 };
 const SLOTS = [{ lane: -17, pace: 0.022 }, { lane: -9, pace: -0.012 }, { lane: 10, pace: 0.034 }, { lane: 18, pace: 0.004 }];
 const CUP = [10, 7, 5, 3, 1];             // Forest Cup points by finishing order
 /* Rivals fill the free places: anyone the players did not pick. They stay the same for the whole run. */
@@ -174,7 +174,7 @@ function pickBots(taken, keep, rnd) {
 }
 function makeRider(o) {
   return Object.assign({ x: 0, y: 0, vy: 0, v: 0, lane: 0, mode: 'road', depth: 0, duck: 0, place: 0, home: 0, rest: false, en: 1, tired: false, push: false, draft: false, grind: null, bal: 1, lean: 0, leanV: 0, gt: 0, climb: null, ch: 0, chT: 0, tapT: 0, tk: 0, auto: 0, assist: null, qbuf: null, wbuf: null, jbuf: 0,
-    tumble: 0, inv: 0, leap: 0, leapT: 1, ghost: new Set(), plan: new Map(), ground: true, ice: false, ramp: null, trick: 0, tricks: 0, t: 0, slide: 0, spin: 0, vol: false, balls: 0, fireT: 0, splat: 0, spurt: 0 }, o);
+    tumble: 0, inv: 0, leap: 0, leapT: 1, ghost: new Set(), plan: new Map(), ground: true, ice: false, ramp: null, trick: 0, tricks: 0, t: 0, slide: 0, spin: 0, iceT: 0, banish: false, vol: false, balls: 0, fireT: 0, splat: 0, spurt: 0 }, o);
 }
 const noInput = () => ({ jump: false, hold: false, duck: false, q: false, w: false, e: false, left: false, right: false, f: false, uni: true });
 /* One player's buttons for one tick fit in a byte. */
@@ -299,7 +299,7 @@ near(a, b) {
     for (const s of this.shots) {
       s.t += dt; s.x += s.v * dt; s.y += (44 - s.y) * Math.min(1, dt * 5); if (s.to) s.lane += (s.to.lane - s.lane) * Math.min(1, dt * 6);
       let gone = s.t > 2.2;
-      for (const q of this.riders) if (!gone && q !== s.by && !q.place && q.mode === 'road' && Math.abs(q.x - s.x) < 26 && q.y < 58 && q.tumble <= 0 && q.leap <= 0) { gone = true; if (q.inv <= 0 && !q.remote) this.splash(q, s.by); }
+      for (const q of this.riders) if (!gone && q !== s.by && !q.place && q.mode === 'road' && !(q.ice && q.human) && Math.abs(q.x - s.x) < 26 && q.y < 58 && q.tumble <= 0 && q.leap <= 0) { gone = true; if (q.inv <= 0 && !q.remote) this.splash(q, s.by); }
       if (!gone) this.shots[n++] = s; else for (const q of this.riders) q.plan.delete(s);
     }
     this.shots.length = n;
@@ -332,7 +332,7 @@ near(a, b) {
 
   /* ---------- AI: used for the four bots and for the menu demo ---------- */
   think(r) {
-    const i = noInput(); i.hold = true;
+    const i = noInput(); i.hold = true; if (r.human && r.ice) return i;
     const lv = this.level, fail = r.human ? 0 : clamp(0.1 - lv * 0.006, 0.05, 0.1);
     if (r.climb) { if (r.t - r.tapT > (r.human ? 0.13 : 0.21 - Math.min(0.05, lv * 0.006) + 0.03 * dsin(r.lane)) && !(r.climb.peek && r.ch < r.climb.peek.y - 92 && r.ch + CLIMB_STEP * 1.5 > r.climb.peek.y - 92 && !peekClear(r.climb, this.time))) i.w = true; return i; }
     if (r.grind) { const o = r.grind, k = r.lean + r.leanV * 0.28; if (k > 0.1) i.left = true; else if (k < -0.1) i.right = true; if (o.perch) { const d = o.x + o.perch - r.x; if (d > 0 && d < r.v * 0.29) i.jump = true; } return i; }
@@ -379,6 +379,9 @@ near(a, b) {
     this.ev('crash', { r, why });
   }
 
+  /* Touched something on the ice: a long spin, then back where you came from (the game decides how far). */
+  touchedIce(r) { r.banish = true; r.tumble = r.tumble0 = 2; r.assist = r.qbuf = r.wbuf = r.ramp = r.wall = null; r.duck = r.trick = r.slide = 0; r.v0 = r.v; r.vy = 330; r.ground = false; r.iceT = 0; this.ev('banish', r); }
+
   /* Diamond leap: stretch the flight until the landing spot is clear. */
   startLeap(r) {
     const v = this.levelAt(r.x).v * 2.15; let T = 1.7;
@@ -414,7 +417,7 @@ near(a, b) {
         // knocked down at a road block: scramble up on to the bank
         for (const o of this.near(r.x - 50, r.x + 50)) if (o.type === 'tunnel' && r.mode === 'road' && r.x > o.x - 40 && r.x < o.x + o.w) r.mode = 'bank';
         if (r.wall) { this.grab(r, r.wall); r.wall = null; }
-        this.ev('up', r);
+        this.ev('up', r); if (r.banish) { r.banish = false; this.ev('sent', r); }
       }
       return;
     }
@@ -426,6 +429,8 @@ near(a, b) {
       return;
     }
     if (r.climb) { this.climbing(r, i, dt); return; }
+    // hands off on the ice: a moment to let go of everything, after that any button is one too many
+    const onIce = r.ice && r.human; if (onIce) { r.iceT += dt; if (r.iceT > 0.4 && r.inv <= 0 && (i.jump || i.q || i.duck || i.w || i.e || i.left || i.right || i.f)) { this.touchedIce(r); return; } i = noInput(); } else r.iceT = 0;
     if (i.e && r.mode === 'road' && r.depth === 0 && r.human && r.diamonds > 0) { r.diamonds--; this.startLeap(r); return; }
 
     const tv = this.targetSpeed(r, i); r.v += clamp(tv - r.v, -(i.left ? 1000 : 420) * dt, 460 * dt);
@@ -506,6 +511,7 @@ near(a, b) {
       const end = o.x + o.w, inX = r.x + 12 > o.x && r.x - 12 < end;
       // just been up from a fall: stay low under a high rail, and rivals get back on a rail, instead of going through
       if (r.ghost.has(o)) { if (inX && !bank && o.type === 'high') r.duck = Math.max(r.duck, 0.1); else if (inX && !bank && !r.human && o.type === 'rail' && r.ground && r.x < end - 60) this.mount(r, o); continue; }
+      if (onIce && o.type !== 'ice') continue;      // nothing else can hurt you while you keep still
       let hit = false, why = '', slide = 0;
       switch (o.type) {
         case 'snow': { const q = (r.x - o.x - o.w / 2) / (o.w / 2 + 6); hit = Math.abs(q) < 1 && r.y < o.h * (1 - q * q) * 0.72; why = `Snow pile! Jump with ${KN.jump}`; break; }

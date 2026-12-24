@@ -10,7 +10,7 @@
   const OY = PHONE ? 66 : 0, HZ = PHONE ? 1.18 : 1, LEAD = PHONE ? 350 : 300, HUD_H = 172;
   const inf = () => W && W.level > LAST, metres = () => Math.max(0, Math.floor((W.player.x - levelStart(LAST + 1) - 60) / PX_PER_M));
   const seen = store.get('seen2', {});
-  let W, state = 'menu', S, cam = 0, lead = LEAD, shake = 0, parts = [], pops = [], banner = null, overT = 0, lastTake = {}, prevAhead = null, flying = null, escape = null, hudT = 0, talk = null, camp = null, clock = 0, acc = 0, robot = null;
+  let W, state = 'menu', S, cam = 0, lead = LEAD, shake = 0, parts = [], pops = [], banner = null, overT = 0, lastTake = {}, prevAhead = null, flying = null, escape = null, hudT = 0, talk = null, camp = null, clock = 0, acc = 0, robot = null, sentHome = false, frost = 0;
   const flake = Array.from({ length: PHONE ? 60 : 130 }, () => ({ x: Math.random() * 1750, y: Math.random() * 790, s: 0.3 + Math.random() * 0.62, p: Math.random() * 6 }));
   const ordinal = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const esc = t => String(t).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
@@ -25,11 +25,17 @@
   const cupList = () => W.riders.map(r => ({ r, p: S.cup[r.kind] || 0 })).sort((a, b) => b.p - a.p || a.r.i - b.r.i);
   const leader = () => { let k = null, m = 0; for (const r of W.riders) if ((S.cup[r.kind] || 0) > m) { m = S.cup[r.kind]; k = r.kind; } return k; };
   function start(save) {
-    lobbyOn = false; S = Object.assign(fresh(), save, { combo: 0 }); if (!CAST[S.who]) S.who = 'human'; S.cup = Object.assign({}, S.cup); parts = []; pops = []; flying = talk = camp = prevAhead = null; lastTake = {};
+    lobbyOn = false; S = Object.assign(fresh(), save, { combo: 0 }); if (!CAST[S.who]) S.who = 'human'; S.cup = Object.assign({}, S.cup); parts = []; pops = []; flying = talk = camp = prevAhead = null; lastTake = {}; sentHome = false; frost = 0;
     W = new World({ level: S.level, cp: S.cp, seed: S.seed, ev: onEvent, humans: S.net ? S.net.humans : [{ kind: S.who }], me: S.net ? S.net.me : 0, rivals: S.rivals }); acc = 0; S.rivals = W.bots.map(b => b.kind); W.player.balls = Math.max(W.player.balls, S.balls || 0); W.player.diamonds = S.diamonds; S.dist = W.player.x; S.lead = leader(); warm();
     lead = LEAD; cam = W.player.x - lead; Bg.set(S.level); state = 'play'; show(null); Sound.music(true, S.level); snapshot(); fixZoom();
     if (inf()) say('INFINITY MODE', metres() > 5 ? `Carrying on from ${metres()} m` : 'No game over. How far can you go?', 2.8); else say(`LEVEL ${S.level}`, levelName(S.level) + (S.cp ? `, save point ${S.cp}` : ''), 2.6);
     Sound.play('count');
+  }
+  /* Hands on the ice: the whole level again with one heart. Playing together, back to your last save point. */
+  function backToStart() {
+    sentHome = false; const P = W.player; Sound.play('back');
+    if (S.net) { let x = W.cur().x0 + 60; for (const s of W.cur().saves) if (s.x <= P.x) x = s.x; W.moveTo(P, x); P.v = 0; S.dist = x; say('BACK YOU GO', 'Hands off the ice next time!', 2.4); return; }
+    start({ score: S.score, diamonds: P.diamonds, hearts: 1, acorns: S.acorns, level: W.level, cp: 0, cup: S.cup, who: S.who, rivals: S.rivals, rid: S.rid, signed: S.signed, seed: S.seed }); say('BACK TO THE START', inf() ? 'Hands off the ice next time!' : 'One heart left. Hands off the ice!', 3);
   }
   const warm = () => W.riders.forEach(r => sheet(r.kind));
   function demo() {
@@ -67,7 +73,7 @@
       case 'bail': if (mine) { snd('bail'); pop('RUN!', '#9ff0ff'); } break;
       case 'back': if (mine) { snd('back'); if (live) award(100, 'Back on board'); } break;
       case 'shard': if (vis) { puff(d.x + 17, GY, 10, '#d4f1ff', 260, 200); snd('shard'); } break;
-      case 'clear': if (live && mine) { const o = d.o, k = o.type || 'bank'; seen[k] = (seen[k] || 0) + 1; S.combo++; if (S.combo % 5 === 0 && S.combo <= 20) pop(`COMBO x${1 + S.combo / 5}`, '#ffe27a', undefined, sy(P) - 140); award({ snow: 30, high: 30, rail: 80, gap: 50, stoat: 80, icicle: 60, ball: 60, swing: 60, ice: 20, ramp: 10, climb: 150, hole: 40, fort: 60 }[o.type] || 40); } break;
+      case 'clear': if (live && mine) { const o = d.o, k = o.type || 'bank'; seen[k] = (seen[k] || 0) + 1; S.combo++; if (S.combo % 5 === 0 && S.combo <= 20) pop(`COMBO x${1 + S.combo / 5}`, '#ffe27a', undefined, sy(P) - 140); award({ snow: 30, high: 30, rail: 80, gap: 50, stoat: 80, icicle: 60, ball: 60, swing: 60, ice: 150, ramp: 10, climb: 150, hole: 40, fort: 60 }[o.type] || 40); } break;
       case 'pack': if (mine) { snd('pack'); pop(`Snowballs: ${d.balls}`, '#d4f1ff'); hudT = 0; } if (vis) puff(x, GY - 10, 6, '#ffffff', 160, 120); break;
       case 'fire': if (vis) { snd('throw'); puff(x + 20, y - 52, 3, '#ffffff', 80, 30); } hudT = 0; break;
       case 'splat': if (vis) puff(x + 8, y - 56, 16, '#ffffff', 300, 200); if (d.by === P && live) { snd('splat'); S.score += 150; pop(`Hit ${d.r.name}! +150`, '#b9f5c0', P.x + 40, sy(P) - 150); if (Math.random() < 0.7) speak(d.r, any(HIT), 1.8); } else if (mine) { snd('splat'); shake = 9; pop(`${d.by.name} hit you!`, '#ffb3a8', x + 40, sy(P) - 140); if (PHONE && navigator.vibrate) navigator.vibrate(40); } break;
@@ -84,6 +90,8 @@
       case 'crash': if (vis) { puff(x, y - 10, 16, '#ffffff', 340, 260); if (!mine && live && Math.random() < 0.6) speak(d.r, any(OUCH), 1.6); }
         if (mine) { flying = { x, y: 20, vy: 420, vx: d.r.wall ? -140 : d.r.v0 * 0.55, rot: 0 }; shake = 14; snd('crash'); if (live) { S.combo = 0; if (!inf() && !S.net) S.hearts--; if (PHONE && navigator.vibrate) navigator.vibrate(70); pop(d.why, '#ffb3a8', x + 70, 250); if (S.hearts <= 0 && !inf()) { overT = 1.1; state = 'dying'; } } } break;
       case 'up': if (d === P) flying = null; break;
+      case 'banish': if (vis) puff(x, y, 30, '#d4f1ff', 420, 340); if (mine) { frost = 2.3; shake = 18; snd('shard'); snd('crash'); banner = null; pops = []; flying = { x, y: 20, vy: 520, vx: d.v0 * 0.7, rot: 0 }; if (live) { S.combo = 0; if (!S.net && !inf()) S.hearts = 0; if (PHONE && navigator.vibrate) navigator.vibrate([90, 60, 90]); } } break;
+      case 'sent': if (mine && live) sentHome = true; break;
     }
   }
 
@@ -209,7 +217,7 @@
   const kb = k => `<kbd>${KN[k] === 'SPACE' ? 'Space' : PHONE && KN[k].length > 1 ? KN[k][0] + KN[k].slice(1).toLowerCase() : KN[k]}</kbd>`;
   const HELP = [
     ['snow', `${kb('jump')} Jump over snow, presents, logs and gaps. Hold for a higher jump.`], ['rail', `${kb('jump')} Hop on a rail, then balance with ${kb('left')} ${kb('right')}. It gets harder the longer it lasts.`], ['high', `Hold ${kb('duck')} to duck under high rails.`], ['climb', `${kb('up')} Grab on, then press ${kb('up')} again and again to climb over.`],
-    ['stoat', `The big stoat can't be jumped. ${kb('brake')} until it moves aside, then pass.`], ['fort', `Stoats throw snowballs: jump the low ones, duck the high ones.`], ['tunnel', `${kb('up')} Run along the snowbank. ${kb('up')} again to land on your board.`], ['ice', 'Ice: don\'t jump until you are off it.'],
+    ['stoat', `The big stoat can't be jumped. ${kb('brake')} until it moves aside, then pass.`], ['fort', `Stoats throw snowballs: jump the low ones, duck the high ones.`], ['tunnel', `${kb('up')} Run along the snowbank. ${kb('up')} again to land on your board.`], ['ice', 'Ice: hands off everything! One touch costs all your hearts and sends you back to the start.'],
   ];
   function help(back, label) {
     show(`<div class="panel"><h2>How to play</h2><div class="help">${HELP.map((h, i) => `<div><canvas data-i="${i}" width="440" height="230"></canvas>${h[1]}</div>`).join('')}</div>
@@ -343,6 +351,7 @@
     clock += dt; acc = Math.min(acc + dt, 0.1); const n = Math.max(0, Math.round(acc / TICK)); acc -= n * TICK;
     for (let i = 0; i < n && state !== 'over'; i++) { for (const r of W.riders) { r.px = r.x; r.py = r.y; } const me = []; if (state !== 'menu') me[W.player.i] = robot ? robot(W) : state === 'play' ? readInput(i === 0) : noInput(); W.update(TICK, state === 'menu' ? null : me); }
     if (S.net) { Net.tick(); if (state === 'over') return; }
+    if (sentHome) backToStart();
     between = clamp(acc / TICK + 0.5, 0, 1);
     const P = W.player;
     if (state === 'play') {
@@ -377,14 +386,23 @@
     if (S.net && r.human && r !== W.player && !r.rest) label(c, r.name, x, y - (r.duck > 0 ? 84 : 112), 19, '#ffe9b0');
   }
   /* Somebody behind has thrown at you: say so while there is time to jump. */
-  function warning() { const P = W.player; if (state !== 'play' || P.y > 60) return; for (const s of W.shots) if (s.to === P && s.dir > 0 && s.x < P.x && P.x - s.x < 620) { keycap(c, KN.jump, rx(P) - cam, sy(P) - 122, P.x - s.x < 260, clock); label(c, '!', Math.max(26, s.x - cam), GY - 96, 40, '#ff8f7a'); return; } }
+  function warning() { const P = W.player; if (state !== 'play' || P.y > 60) return;
+    if (P.ice && P.tumble <= 0) { const k = 1 + 0.07 * Math.sin(clock * 18); label(c, 'NO HANDS!', rx(P) - cam + Math.sin(clock * 40) * 2, sy(P) - 124, 42, P.iceT > 0.4 ? '#9ff0ff' : '#ffb3a8', k); return; }
+    for (const o of W.near(P.x + 5, P.x + 900)) if (o.type === 'ice' && o.x > P.x) { label(c, 'ICE! HANDS OFF', o.x + o.w / 2 - cam, GY - 78, 30, o.x - P.x < P.v * 0.7 ? '#ff8f7a' : '#9ff0ff'); break; } for (const s of W.shots) if (s.to === P && s.dir > 0 && s.x < P.x && P.x - s.x < 620) { keycap(c, KN.jump, rx(P) - cam, sy(P) - 122, P.x - s.x < 260, clock); label(c, '!', Math.max(26, s.x - cam), GY - 96, 40, '#ff8f7a'); return; } }
+  /* The picture freezes over and cracks from where you touched the ice, and the hearts fly off. */
+  function freeze(dt) {
+    frost -= dt; const t = 2.3 - frost, a = Math.min(1, t * 5) * Math.min(1, frost * 3), x = rx(W.player) - cam, y = GY - 10, g = Math.min(1, t * 2.6); c.globalAlpha = a; c.fillStyle = 'rgba(150,215,255,.42)'; c.fillRect(0, 0, VW, VH + OY);
+    c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); for (let i = 0; i < 16; i++) { let q = i / 16 * TAU + hash(i) * 0.3, px = x, py = y; c.moveTo(px, py); for (let j = 0; j < 7; j++) { q += (hash(i * 9 + j) - 0.5) * 0.9; const d = (60 + hash(i + j * 5) * 130) * g; px += Math.cos(q) * d; py += Math.sin(q) * d; c.lineTo(px, py); } } c.stroke();
+    if (!S.net && !inf()) for (let i = 0; i < MAX_HEARTS; i++) { c.save(); c.translate(x + (i - 1) * (60 + t * 170), y - 90 - t * 420 + t * t * 260); c.rotate((i - 1) * t * 3 + t); drawHeart(c, 0, 0, 2.6, t < 0.7); c.restore(); }
+    const k = t < 0.25 ? 2.2 - t * 4.8 : 1 + 0.03 * Math.sin(t * 30); label(c, 'NO HANDS ON THE ICE!', VW / 2, 270, 74, '#fff', k); if (t > 0.5) label(c, S.net ? 'Back to your last save point' : inf() ? 'Back to the start of the zone' : 'All hearts lost. Back to the start!', VW / 2, 330, 32, '#ffe27a'); c.globalAlpha = 1;
+  }
   /* Rail balance: keep the marker in the green, steer against the lean. */
   function meter(r, x, y) {
     const w = 128, yy = y - 134, a = Math.abs(r.lean); c.fillStyle = 'rgba(16,26,52,.82)'; c.fillRect(x - w / 2 - 4, yy, w + 8, 18); c.fillStyle = '#e5484d'; c.fillRect(x - w / 2, yy + 4, w, 10); c.fillStyle = '#ffd34d'; c.fillRect(x - w * 0.35, yy + 4, w * 0.7, 10); c.fillStyle = '#5fd07c'; c.fillRect(x - w * 0.17, yy + 4, w * 0.34, 10);
     c.fillStyle = '#fff'; c.fillRect(x + clamp(r.lean, -1, 1) * w / 2 - 3, yy - 4, 6, 26); if (a > 0.2 && state === 'play') { const s = r.lean > 0 ? -1 : 1; keycap(c, s < 0 ? KN.left : KN.right, x + s * (w / 2 + 34), yy + 10, true, clock); }
   }
   function hints() {
-    const P = W.player; if (state !== 'play' || P.tumble > 0 || P.leap > 0) return;
+    const P = W.player; if (state !== 'play' || P.tumble > 0 || P.leap > 0 || P.ice) return;
     if (P.climb) { const o = P.climb, stop = o.peek && P.ch < o.peek.y && P.ch + CLIMB_STEP * 1.5 > o.peek.y - 92 && peekOut(o, W.time) > 0; if (stop) label(c, 'WAIT!', rx(P) - cam, sy(P) - 122, 24, '#ffb3a8'); else keycap(c, KN.up, rx(P) - cam, sy(P) - 122, true, clock); return; }
     if (opt.hints === 'off') return; const know = t => opt.hints === 'auto' && (seen[t] || 0) >= 5, J = P.v * HALF_AIR, key = (t, x, y, hot) => keycap(c, t, x, y, hot, clock);
     if (P.mode === 'bank') {
@@ -392,7 +410,7 @@
     }
     for (const o of W.near(P.x + 5, P.x + 950)) {
       if (o.type === 'rail' && o.perch && P.grind === o) { const d = o.x + o.perch - P.x; if (d > -10) key(KN.jump, o.x + o.perch - cam, GY - o.h - 76, d < P.v * 0.42); continue; }
-      const a = ACTION[o.type]; if (!a || know(o.type) || P.ghost.has(o) || P.grind === o) continue; let x = o.x + Math.min(o.w / 2, 60), y = GY - o.h - 60, d = o.x - P.x, hot, t = a;
+      const a = ACTION[o.type]; if (!a || o.type === 'ice' || know(o.type) || P.ghost.has(o) || P.grind === o) continue; let x = o.x + Math.min(o.w / 2, 60), y = GY - o.h - 60, d = o.x - P.x, hot, t = a;
       if (o.type === 'stoat') { const m = stoatMeets(o, o.bx - P.x, Math.max(60, P.v), W.time); if (o.bx - P.x > 520 || o.bx < P.x) continue; key(m ? KN.brake : 'GO!', o.bx - cam, GY - 142, m); continue; }
       if (o.type === 'ball') { x = o.bx; d = o.bx - P.x; hot = d < (P.v - o.vx) * HALF_AIR * 1.3; y -= 14; }
       else if (o.type === 'fort') { if (!o.state || o.state > 2) continue; t = o.high ? KN.duck : KN.jump; x = o.state === 2 ? o.bx : o.fx; d = o.bx - P.x; y = GY - 176; hot = o.state === 2 && d < (P.v + 300) * HALF_AIR * 1.3; }
@@ -421,6 +439,7 @@
     c.setTransform(RS, 0, 0, RS, 0, 0); c.globalAlpha = 1; if (OY) c.translate(0, -OY); if (shake > 0) { c.translate(VW / 2 + (Math.random() - 0.5) * shake, VH / 2 + (Math.random() - 0.5) * shake); c.scale(1.025, 1.025); c.translate(-VW / 2, -VH / 2); }
     const time = W.time, obs = W.near(cam - 300, cam + VW + 200), on = (x, m) => x > cam - m && x < cam + VW + m;
     Bg.back(c, cam, time, () => {
+      for (let k = Math.max(0, Math.floor((cam - 900) / 1300)); k * 1300 + 700 < cam + VW + 20; k++) put(c, OB.lands[k % 5][Math.floor(clock * 8 + k) % 6], k * 1300 + 700 - cam, 527);
       for (const o of obs) if (o.type === 'tunnel') bankAt(c, o, o.x - cam);
       for (const L of W.levels) { if (L.n <= LAST && on(L.x1 + 440, 500)) { put(c, OB.camp, L.x1 + 60 - cam, 520); put(c, OB.fire[Math.floor(clock * 11) % 6], L.x1 + 450 - cam, 520); put(c, Sprites.glow, L.x1 + 330 - cam, 365, 0.94, 0.94); } for (const s of L.saves) if (on(s.x, 200)) { put(c, OB.flag[s.hit ? 1 : 0][Math.floor(clock * 7) % 6], s.x - cam, GY); put(c, Sprites.glow, s.x - cam - 134, GY - 185); } }
     });
@@ -445,7 +464,7 @@
     if (fall > 1.6 && !PHONE) { c.fillStyle = `rgba(228,236,244,${(fall - 1.6) * 0.13})`; c.fillRect(0, 0, VW, VH + OY); }
     if (talk && on(talk.r.x, 40)) bubble(c, talk.t, clamp(talk.r.x - cam, 130, VW - 140), sy(talk.r) - 122);
     if (state === 'menu') return;
-    c.setTransform(RS, 0, 0, RS, 0, 0); c.translate(0, -OY); hints(); warning();
+    c.setTransform(RS, 0, 0, RS, 0, 0); c.translate(0, -OY); hints(); warning(); if (frost > 0) freeze(dt);
     for (const q of pops) { c.globalAlpha = Math.min(1, q.t * 2.5); label(c, q.txt, clamp(q.x - cam, 170, VW - 220), q.y, 22, q.col); } c.globalAlpha = 1; c.translate(0, OY);
     if ((hudT -= dt) <= 0 || state === 'camp') { if (hudT <= 0) hud(); if (hudT <= 0) hudT = PHONE ? 0.2 : 0.12; }
     if (W.count > 0 && state === 'play') label(c, String(Math.min(3, Math.ceil(W.count / 0.8))), VW / 2, 400, 130, '#fff');

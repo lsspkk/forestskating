@@ -122,7 +122,7 @@ const Net = (() => {
   /* ---------- the finish: the host waits a blink for late news, then puts people in order of their own times ---------- */
   function judge(now0) {
     const l = [...pend].filter(([i, t]) => !W.riders[i].place && (now0 || W.time > t + 0.3)).sort((a, b) => a[1] - b[1]); if (l.length) share(l);
-    if (W.camp) { const rest = W.riders.filter(r => !r.place && (r.human ? W.camp.t > 35 : W.camp.t > 13) && !pend.has(r.i)).sort((a, b) => b.x - a.x); if (rest.length) share(rest.map(r => [r.i, W.time])); }
+    if (W.camp) { const rest = W.riders.filter(r => !r.place && (r.human ? W.camp.t > 60 : W.camp.t > 13) && !pend.has(r.i)).sort((a, b) => b.x - a.x); if (rest.length) share(rest.map(r => [r.i, W.time])); }
     if (W.order.length === W.riders.length) { if (!doneAt) doneAt = W.time; if (W.time - doneAt > 14) go(); }
   }
   function share(l) { const all = W.order.map(r => [r.i, r.ft]).concat(l); send({ ord: { n: W.level, l: all } }); order(all); }

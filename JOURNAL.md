@@ -63,3 +63,9 @@ How this game was made: the prompts about the game, in order and in the original
 > make a complete working game with it. e.g. two players 3 bots.
 
 **Result:** "Play together", marked experimental: make a room, send an invitation link or a four-letter code, and race the whole Forest Cup with two to five people while computer rivals fill the empty places. Names float above the others, everybody meets at the rest area, close finishes show the gap in hundredths, and the podium leads to a rematch. If somebody drops out, the computer skates on for them. One room at a time; the next one is told sorry.
+
+### 10. Flags, ice and longer roads
+
+> add some snowballs there. add some flags of countries: greece, finland, sweden, germany, spain. When theres ice no hands. if you move then you loose all hearts and have to go into begining. add some cool text or animation about it. 2nd level should be longer, 3rd even more longer etc. for example level 3 can be 3mins level 4 can be 3min 30s level 5 4min etc
+
+**Result:** about twice as many snowball piles, and you can carry five. The five flags wave along the road. On ice you have a moment to let go; after that any button cracks the whole picture, the hearts fly off and the level starts again with one heart (playing together: back to your last save point). Keeping still is safe and gives points. The levels take about 1, 2, 3, 3.5 and 4 minutes, with more save points.
