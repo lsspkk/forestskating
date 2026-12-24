@@ -69,3 +69,13 @@ span#nm::after{content:"";display:inline-block;width:.1em;height:1em;vertical-al
 #cup small{opacity:.75}
 .ask input{margin-bottom:.7em}
 .field{background:#fff7e0;color:#3a2616;border-radius:.4em;font-size:1.5em;font-weight:800;padding:.15em .6em;min-height:1.6em;margin-bottom:.4em}
+/* chat */
+.chat{margin-top:.8em}
+#log{background:#54382a;border-radius:.5em;padding:.3em .7em;height:6.4em;overflow:auto;-webkit-overflow-scrolling:touch}
+#log p{margin:0;font-size:1em;line-height:1.45;overflow-wrap:anywhere}#log b{color:#ffe27a}#log .me b{color:#9ff0ff}#log .none{opacity:.6}
+.quick{display:flex;flex-wrap:wrap;gap:.35em;margin-top:.4em}
+.quick button,#ui.camp .quick button{width:auto;margin:0;font-size:.9em;padding:.3em .6em;white-space:nowrap}
+.quick input{flex:1 1 100%;min-width:0;width:auto;font-size:1em;margin:0}
+.side{position:absolute;left:2%;bottom:2.5%;width:50%;background:rgba(60,40,28,.88);border-radius:.8em;padding:.1em .7em .6em}
+.side .chat{margin-top:.5em}
+.side #log{height:3.2em}.side .quick{flex-wrap:nowrap}.side .quick input{flex:1 1 8em}

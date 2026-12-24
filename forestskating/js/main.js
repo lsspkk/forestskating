@@ -96,10 +96,15 @@
   }
 
   /* ---------- the rest area: wait by the fire, see who comes, collect cup points ---------- */
+  function campPanel(d) {
+    const b = PLACE_BONUS[d.place], lastOne = d.n === LAST;
+    show(`<div class="panel camp"><h2>${['', 'You won the level!', 'Second place', 'Third place', 'Fourth place', 'Last, but here'][d.place]}</h2><p>+${b} points and ${d.place === 1 ? 'two diamonds' : 'a diamond'}. Hot juice by the fire${S.net ? '' : ': all hearts back'}.</p><table id="cup"></table><button data-a="go" disabled>${lastOne ? 'See who won the cup' : `On to ${levelName(d.n + 1)}`}</button></div>${S.net ? `<div class="side">${chatBox(3)}</div>` : ''}`, { ...chatActs(() => { campPanel(d); campTable(); }), go: S.net ? () => Net.go() : lastOne ? ceremony : leaveCamp }, 'camp');
+    drawChat();
+  }
   function enterCamp(d) {
     state = 'camp'; const P = W.player, b = PLACE_BONUS[d.place]; if (S.hearts <= 0) S.hearts = 1; S.score += b; P.diamonds += d.place === 1 ? 2 : 1; S.hearts = MAX_HEARTS; Sound.play('finish'); puff(P.x + 60, GY - 200, 50, '#8ff0ff', 520); banner = null; pops = []; store.set('seen2', seen);
-    down.clear(); edge.clear(); camp = { n: d.n, place: d.place, b }; const lastOne = d.n === LAST;
-    show(`<div class="panel camp"><h2>${['', 'You won the level!', 'Second place', 'Third place', 'Fourth place', 'Last, but here'][d.place]}</h2><p>+${b} points and ${d.place === 1 ? 'two diamonds' : 'a diamond'}. Hot juice by the fire${S.net ? '' : ': all hearts back'}.</p><table id="cup"></table><button data-a="go" disabled>${lastOne ? 'See who won the cup' : `On to ${levelName(d.n + 1)}`}</button></div>`, { go: S.net ? () => Net.go() : lastOne ? ceremony : leaveCamp }, 'camp');
+    down.clear(); edge.clear(); camp = { n: d.n, place: d.place, b };
+    campPanel(d);
     campTable(); const k = camp; if (!S.net) setTimeout(() => { const q = ui.querySelector('.camp button'); if (camp === k && q) { q.disabled = false; q.focus({ preventScroll: true }); } }, 1500);
   }
   const nameOf = r => r === W.player ? 'You' : esc(r.name);
@@ -290,10 +295,20 @@
 
   /* ---------- playing together: rooms, names, invitations ---------- */
   const TROUBLE = { full: 'Sorry, no room is free right now. Somebody else is playing. Try again a bit later.', key: 'That is not the right password.', code: 'There is no room with that code.', seats: 'That room is full: five is the most.', wait: 'Too many wrong passwords. Wait a minute and try again.', net: 'The server does not answer. Check your connection, or try again later.' };
-  let lobbyOn = false;
+  let lobbyOn = false, talkLog = [], saidAt = 0;
+  /* ---------- chat: in the room before the race and by the campfire ---------- */
+  const QUICK = ['Wheels ready!', 'Mind the stoats!', 'Hands off the ice!', 'Eat my snow!', 'Nice skating!', 'Hot juice?'];
+  const chatBox = (from = 0) => `<div class="chat"><div id="log"></div><div class="quick">${QUICK.map((q, i) => i < from ? '' : `<button data-a="q${i}">${q}</button>`).join('')}${PHONE ? '<button data-a="write">Write...</button>' : '<input id="say" maxlength="60" placeholder="Write and press Enter" autocomplete="off" aria-label="Chat message">'}</div></div>`;
+  function sayIt(t) { const n = performance.now(); if (n - saidAt < 500) return false; saidAt = n; Net.chat(t); return true; }
+  /* On a phone writing takes the whole screen; back() returns to where you were, unless the race has already gone on. */
+  const chatActs = back => ({ ...Object.fromEntries(QUICK.map((q, i) => ['q' + i, () => sayIt(q)])), write: () => { lobbyOn = false; const was = state, c0 = camp, ret = () => { if (state === was && camp === c0) back(); }; ask('Say something', '', '', 60, 'Send', t => { sayIt(t); ret(); }, ret); } });
+  function drawChat(keep) {
+    const l = $('#log'); if (!l) return; l.innerHTML = talkLog.length ? talkLog.map(m => `<p class="${m.me ? 'me' : ''}"><b>${esc(m.n)}</b> ${esc(m.t)}</p>`).join('') : '<p class="none">Say hello!</p>'; l.scrollTop = l.scrollHeight;
+    const i = $('#say'); if (i && !i.dataset.on) { i.dataset.on = 1; i.addEventListener('keydown', e => { if (e.key === 'Enter' && i.value.trim() && sayIt(i.value)) i.value = ''; }); if (keep) { i.value = keep.v; if (keep.f) i.focus({ preventScroll: true }); } }
+  }
   /* One line of text. Phones get their own keys, because Safari zooms in on a text box. */
   function ask(title, note, val, max, label, ok, back) {
-    let v = val || ''; const keys = PHONE ? `<div class="keys">${['1234567890', 'QWERTYUIOPÅ', 'ASDFGHJKLÖÄ', 'ZXCVBNM-'].map((r, i) => `<div>${[...r].map(q => `<button data-k="${q}">${q}</button>`).join('')}${i === 3 ? '<button data-k="<" class="wide" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>` : '';
+    let v = val || ''; const keys = PHONE ? `<div class="keys">${['1234567890', 'QWERTYUIOPÅ', 'ASDFGHJKLÖÄ', 'ZXCVBNM-'].map((r, i) => `<div>${[...r].map(q => `<button data-k="${q}">${q}</button>`).join('')}${i === 3 && title.startsWith('Say') ? '<button data-k="!">!</button><button data-k="?">?</button><button data-k=" " class="wide">Space</button>' : ''}${i === 3 ? '<button data-k="<" class="wide" aria-label="Delete">⌫</button>' : ''}</div>`).join('')}</div>` : '';
     show(`<div class="panel ask"><h2>${title}</h2>${note ? `<p>${note}</p>` : ''}${PHONE ? '<div class="field"><span id="nm"></span></div>' : `<input id="nm" maxlength="${max}" autocomplete="off" autocapitalize="off" spellcheck="false">`}${keys}<div class="row"><button data-a="ok">${label}</button><button data-a="b" class="quiet">Back</button></div></div>`, { ok: () => { if (v.trim()) ok(v.trim()); }, b: back }, 'dim', back);
     const nm = $('#nm'), okB = ui.querySelector('[data-a=ok]'), set = t => { v = t.slice(0, max); if (PHONE) nm.textContent = v; okB.disabled = !v.trim(); }; if (!PHONE) { nm.value = v; nm.focus(); nm.select(); nm.addEventListener('input', () => set(nm.value)); nm.addEventListener('keydown', e => { if (e.key === 'Enter' && v.trim()) okB.click(); }); } set(v);
     if (PHONE) ui.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { const q = b.dataset.k; set(q === '<' ? v.slice(0, -1) : v + (title.startsWith('Room') ? q : v || title.startsWith('Pass') ? q.toLowerCase() : q)); }));
@@ -309,17 +324,18 @@
   }
   function enter(p, key) {
     show('<div class="panel"><h2>Knocking on the door...</h2><p>Connecting to the server.</p></div>', {}, 'dim');
-    p.then(r => { if (r.ok) { store.set('roomkey', key); return lobby(); } if (r.err === 'key') store.del('roomkey'); trouble(TROUBLE[r.err] || TROUBLE.net); });
+    p.then(r => { if (r.ok) { talkLog = []; store.set('roomkey', key); return lobby(); } if (r.err === 'key') store.del('roomkey'); trouble(TROUBLE[r.err] || TROUBLE.net); });
   }
   const trouble = t => show(`<div class="panel"><h2>Hmm</h2><p>${t}</p><div class="row"><button data-a="a">Try again</button><button data-a="b" class="quiet">Main menu</button></div></div>`, { a: () => party(), b: menu }, 'dim', menu);
   function quitRoom() { lobbyOn = false; Net.leave(); if (S.net) S.net = null; state = 'over'; menu(); }
   function lobby() { if (state !== 'menu') demo(); lobbyOn = true; Net.lobby(); drawLobby(); }
   function drawLobby(note) {
+    const box = $('#say'), keep = box && { v: box.value, f: document.activeElement === box };
     const l = Net.list, here = l.filter(p => p.lobby), away = l.filter(p => !p.lobby), h = here.find(p => p.host), bots = 5 - here.length;
     show(`<div class="panel lobby"><h2>Room <span class="code">${esc(Net.code)}</span></h2><div class="people">${here.map(p => `<div class="${p.me ? 'me' : ''}"><canvas width="260" height="250" data-p="${p.k}"></canvas><b>${esc(p.n)}</b><small>${p.me ? 'You' : CAST[p.k]}</small></div>`).join('')}${'<div class="empty"><i>+</i><small>computer rival</small></div>'.repeat(Math.max(0, bots))}</div>
       <p>${away.length ? `${away.map(p => esc(p.n)).join(', ')} ${away.length > 1 ? 'are' : 'is'} still racing. You can start together when that cup is over.` : here.length < 2 ? 'Send the invitation to your friends, or read them the code.' : `${here.length} people and ${bots} computer rival${bots === 1 ? '' : 's'}.`}</p>
-      <div class="row">${Net.canStart ? `<button data-a="go"${away.length ? ' disabled' : ''}>Start the race</button>` : `<button disabled>Waiting for ${h ? esc(h.n) : 'the others'} to start</button>`}<button data-a="inv">${note || 'Invite friends'}</button><button data-a="who">Change character</button><button data-a="b" class="quiet">Leave</button></div></div>`,
-    { go: () => Net.start(), inv: invite, who: () => { lobbyOn = false; pick(k => { Net.choose(k); lobbyOn = true; drawLobby(); }, () => { lobbyOn = true; drawLobby(); }, Net.taken); }, b: quitRoom }, 'dim', quitRoom);
+      <div class="row">${Net.canStart ? `<button data-a="go"${away.length ? ' disabled' : ''}>Start the race</button>` : `<button disabled>Waiting for ${h ? esc(h.n) : 'the others'} to start</button>`}<button data-a="inv">${note || 'Invite friends'}</button><button data-a="who">Change character</button><button data-a="b" class="quiet">Leave</button></div>${chatBox()}</div>`,
+    { ...chatActs(() => { lobbyOn = true; drawLobby(); }), go: () => Net.start(), inv: invite, who: () => { lobbyOn = false; pick(k => { Net.choose(k); lobbyOn = true; drawLobby(); }, () => { lobbyOn = true; drawLobby(); }, Net.taken); }, b: quitRoom }, 'dim', quitRoom); drawChat(keep);
     ui.querySelectorAll('canvas[data-p]').forEach(k => { const g = k.getContext('2d'); g.setTransform(1.72, 0, 0, 1.72, 120, 236); drawRider(g, k.dataset.p, { mode: 'ride', u: 1 }); });
   }
   /* The link carries the code and the password after the #, a part that browsers never send to any server. */
@@ -331,6 +347,7 @@
   if (SERVER) Net.on = (e, d) => {
     switch (e) {
       case 'people': if (lobbyOn) drawLobby(); break;
+      case 'chat': if (!d.t) break; talkLog.push(d); if (talkLog.length > 30) talkLog.shift(); drawChat(); if (S.net && d.r) speak(d.r, d.t, 4); if (!d.me) Sound.play('arrive'); break;
       case 'start': lobbyOn = false; start({ net: d, who: d.humans[d.me].kind, seed: d.seed }); return W;
       case 'next': leaveCamp(); break;
       case 'end': if (S.net) ceremony(); break;

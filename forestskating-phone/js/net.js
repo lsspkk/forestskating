@@ -45,12 +45,15 @@ const Net = (() => {
   function start() { const p = [[id, me], ...people].filter(([, q]) => q && q.lobby).sort((a, b) => a[0] - b[0]).slice(0, 5), used = new Set(), d = { seed: Math.floor(Math.random() * 1e6) + 1, host: id, p: p.map(([i, q]) => { const k = CAST[q.k] && !used.has(q.k) ? q.k : Object.keys(CAST).find(x => !used.has(x)); used.add(k); return { id: i, k, n: q.n, pid: q.pid || PID }; }) }; send({ start: d }); begin(d); }
 
   /* ---------- messages ---------- */
+  const tidy = t => String(t).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  function chat(t) { t = tidy(t); if (!t || !ws) return; send({ c: t }); on('chat', { n: me.n, t, me: true, r: W ? W.player : null }); }
   function hear(m) {
     if (m.join) { people.set(m.join, null); send({ me }); on('people'); return; }
     if (m.left) { gone(m.left); return; }
     const f = m.from; m = m.m; if (!f || !m || typeof m !== 'object') return; heard.set(f, now());
     if (m.me) { const p = m.me; people.set(f, { n: Online.cleanName(p.n), k: CAST[p.k] ? p.k : 'human', lobby: !!p.lobby, pid: String(p.pid) }); if (me.lobby && p.lobby && p.k === me.k && f < id) { me.k = free(me.k); send({ me }); } on('people'); }
     else if (m.start) { if (me.lobby && Array.isArray(m.start.p)) begin(m.start); }
+    else if (typeof m.c === 'string') { const p = people.get(f); on('chat', { n: p ? p.n : '?', t: tidy(m.c), r: W && seats.has(f) ? W.riders[seats.get(f)] : null }); return; }
     if (!W) return;
     if (m.p !== undefined) { if (host === id) send({ q: m.p, to: f, t: W.time }); }
     else if (m.q !== undefined) { if (m.to === id && f === host) { const t = now(), rtt = t - m.q; samples.push({ rtt, base: m.t + rtt / 2 - t }); if (samples.length > 5) samples.shift(); } }
@@ -137,7 +140,7 @@ const Net = (() => {
   function finish() { W = null; on('end'); }
 
   return {
-    set on(f) { on = f; }, create: (k, n, who) => enter({ key: k, do: 'create' }, n, who), join: (k, c, n, who) => enter({ key: k, do: 'join', code: c }, n, who), leave() { code = ''; key = ''; leave(); }, start, tick, go,
+    set on(f) { on = f; }, create: (k, n, who) => enter({ key: k, do: 'create' }, n, who), join: (k, c, n, who) => enter({ key: k, do: 'join', code: c }, n, who), leave() { code = ''; key = ''; leave(); }, start, tick, go, chat,
     lobby() { me.lobby = true; me.k = free(me.k); tell(); }, choose(k) { me.k = free(k); tell(); }, get taken() { return [...people.values()].filter(p => p && p.lobby).map(p => p.k); },
     get list() { return [[id, me], ...people].filter(([, p]) => p).sort((a, b) => a[0] - b[0]).map(([i, p]) => ({ id: i, n: p.n, k: p.k, lobby: p.lobby, me: i === id, host: i === lobbyHost() })); },
     get code() { return code; }, get key() { return key; }, get isHost() { return host === id; }, get canStart() { return lobbyHost() === id; }, get hostRider() { return W && seats.has(host) ? W.riders[seats.get(host)] : null; }, get inRace() { return !!W; },

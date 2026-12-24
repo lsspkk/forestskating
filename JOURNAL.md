@@ -69,3 +69,11 @@ How this game was made: the prompts about the game, in order and in the original
 > add some snowballs there. add some flags of countries: greece, finland, sweden, germany, spain. When theres ice no hands. if you move then you loose all hearts and have to go into begining. add some cool text or animation about it. 2nd level should be longer, 3rd even more longer etc. for example level 3 can be 3mins level 4 can be 3min 30s level 5 4min etc
 
 **Result:** about twice as many snowball piles, and you can carry five. The five flags wave along the road. On ice you have a moment to let go; after that any button cracks the whole picture, the hearts fly off and the level starts again with one heart (playing together: back to your last save point). Keeping still is safe and gives points. The levels take about 1, 2, 3, 3.5 and 4 minutes, with more save points.
+
+### 11. Chat
+
+> could you add simple chat. before game starts they could. chat when wiating on campfire they could chat?
+
+> use forest skating theme for the phrases. i hope free short text is possible too
+
+**Result:** a small chat in the room before the race and at the rest area, with forest skating phrases for quick taps and free text up to 60 letters. By the campfire the words also appear in a bubble above whoever said them.

@@ -15,6 +15,7 @@ Two to five people race for the Forest Cup; computer rivals fill the empty place
 - Everybody reports their own finishing time; the host waits 0.3 s and orders them by time.
 - Lost connection: the computer skates for you, and you get your rider back when the line returns.
 - No hearts are lost when playing together, and the scores do not go to the high score list.
+- Chat in the room and at the rest area: up to 60 letters, passed on by the server and never stored.
 
 **Known limits**
 - WebSocket, not UDP: a bad mobile connection can make the others jump a little. Your own rider is never affected.
