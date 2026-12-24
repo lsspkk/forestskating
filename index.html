@@ -30,6 +30,8 @@ a.best{box-shadow:0 0 0 .3rem #ffe27a}
 <a class="phone" href="forestskating-phone/"><b>Phone</b><span>Play with touch buttons, held sideways</span></a>
 </nav>
 <script>
+// An invitation to a room: straight to the version that fits
+if (location.hash.startsWith('#room=')) location.replace((matchMedia('(pointer:coarse)').matches ? 'forestskating-phone/' : 'forestskating/') + location.hash);
 // Outline the version that fits this device
 document.querySelector(matchMedia('(pointer:coarse)').matches ? '.phone' : '.pc').classList.add('best');
 </script>

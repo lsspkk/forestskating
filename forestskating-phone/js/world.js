@@ -204,9 +204,10 @@ class World {
   addLevel(n) { this.levels.push(genLevel(n, this.seed)); if (this.levels.length > 3) this.levels.shift(); }
   levelAt(x) { for (const L of this.levels) if (x < L.x1) return L; return this.levels[this.levels.length - 1]; }
   cur() { return this.levels.find(L => L.n === this.level); }
-  rank(r) { if (r.place) return r.place; let n = 1 + this.order.length; for (const q of this.riders) if (q !== r && !q.place && q.x > r.x) n++; return n; }
+  rank(r) { if (r.place) return r.place; let n = 1 + this.order.length; for (const q of this.riders) if (q !== r && !q.place && (q.remote && q.ex || q.x) > r.x) n++; return n; }
   /* Rest area behind the finish line. Riders stop by the fire in the order they came; the winner stands furthest ahead. */
-  arrive(r) { this.order.push(r); r.place = this.order.length; r.home = this.cur().x1 + 200 + (5 - r.place) * 88; this.ev('arrive', r); }
+  arrive(r) { this.order.push(r); r.place = this.order.length; r.home = this.homeOf(r); this.ev('arrive', r); }
+  homeOf(r) { return this.cur().x1 + 200 + (5 - r.place) * 88; }
   campStep(r, dt) {
     r.t += dt; r.climb = r.grind = r.assist = r.qbuf = r.wbuf = null; r.mode = 'road'; r.depth = Math.max(0, r.depth - dt / 0.28); r.duck = 0; r.trick = 0; r.ice = false; r.inv = 0; r.ramp = null;
     if (r.y > 0 || r.vy > 0) { r.vy -= GRAV * dt; r.y = Math.max(0, r.y + r.vy * dt); if (!r.y) r.vy = 0; } r.ground = r.y === 0;
@@ -227,13 +228,14 @@ near(a, b) {
   update(dt, inputs) {
     this.time += dt;
     if (this.count > 0) {
-      const a = Math.ceil(this.count / 0.8); this.count -= dt; const b = Math.ceil(this.count / 0.8);
+      const a = Math.ceil(this.count / 0.8); this.count = this.goAt ? this.goAt - this.time : this.count - dt; if (this.count <= 0) this.goAt = 0; const b = Math.ceil(this.count / 0.8);
       if (a !== b) this.ev('count', Math.max(0, b));
       for (const r of this.riders) r.t += dt; return;
     }
     if (this.front() > this.levels[this.levels.length - 1].x1 - 7000) this.addLevel(this.levels[this.levels.length - 1].n + 1);
     this.moveObstacles(dt);
     for (const r of this.riders) {
+      if (r.remote) { if (r.place) this.campStep(r, dt); else this.follow(r, dt); continue; }      // moved by another phone, see net.js
       const i = r.human && inputs && inputs[r.i] ? inputs[r.i] : this.think(r);
       if (r.human) this.energy(r, i, dt);
       if (r.place && r.tumble <= 0) this.campStep(r, dt); else this.step(r, i, dt);
@@ -245,11 +247,23 @@ near(a, b) {
       const L = this.cur();
       for (const r of this.riders) {
         if (r.human && !r.last && r.x > L.x1 - L.v * 9) { r.last = true; this.ev('stretch', r); }
-        if (!r.place && r.x >= L.x1) { if (r.leap > 0) { r.leap = 0; r.vy = 0; r.ground = false; } this.arrive(r); if (r.human) { if (!this.camp) this.camp = { n: this.level, t: 0 }; this.ev('finish', { n: this.level, place: r.place, r }); } }
+        if (this.net) { if (!r.remote && !r.place && !r.ft && r.x >= L.x1) { r.ft = this.time - (r.x - L.x1) / Math.max(200, r.v); this.ev('line', r); } }
+        else if (!r.place && r.x >= L.x1) { if (r.leap > 0) { r.leap = 0; r.vy = 0; r.ground = false; } this.arrive(r); if (r.human) { if (!this.camp) this.camp = { n: this.level, t: 0 }; this.ev('finish', { n: this.level, place: r.place, r }); } }
       }
-      if (this.camp && (this.camp.t += dt) > 13) for (const r of [...this.riders].sort((a, b) => b.x - a.x)) if (!r.place && (!r.human || this.camp.t > 45)) this.arrive(r);
+      if (this.camp && (this.camp.t += dt) > 13 && !this.net) for (const r of [...this.riders].sort((a, b) => b.x - a.x)) if (!r.place && (!r.human || this.camp.t > 45)) this.arrive(r);
     } else if (this.front() >= this.cur().x1) { const n = this.level; this.level++; this.cp = 0; this.ev('finish', { n, place: 0, r: null }); }
   }
+
+  /* ---------- playing together: riders change hands ---------- */
+  /* This phone starts to move a rider that another phone moved until now. */
+  adopt(r) {
+    const l = this.near(r.x - 60, r.x + 60); r.climb = r.climb ? l.find(o => o.type === 'climb') || null : null; r.grind = r.grind ? l.find(o => o.type === 'rail' && r.x < o.x + o.w) || null : null; r.wall = r.ramp = r.assist = r.qbuf = r.wbuf = null; r.trick = r.leap = r.slide = 0; r.snaps = null; r.ex = undefined;
+    if (r.climb) { r.ch = r.chT = r.y; r.tapT = r.t; } else if (!r.grind) { r.ground = r.y <= 0; r.vy = 0; } if (r.tumble > 0) { r.tumble = 0.3; r.tumble0 = 1.1; } r.inv = 1; r.gt = 0; r.bal = 1; r.ghost.clear(); r.plan.clear();
+    for (const o of this.near(r.x - 2000, r.x + 12)) if (o.type !== 'tunnel' && o !== r.climb && o !== r.grind && o.x < r.x + 12) r.ghost.add(o);
+  }
+  toBot(r) { if (!r.human) return; r.human = false; r.pace = r.pace || 0; this.humans = this.humans.filter(h => h !== r); this.bots.push(r); }
+  toHuman(r) { if (r.human) return; r.human = true; this.bots = this.bots.filter(b => b !== r); this.humans.push(r); }
+  moveTo(r, x) { r.x = x; r.y = r.vy = r.tumble = r.leap = 0; r.mode = 'road'; r.climb = r.grind = r.wall = null; r.ground = true; this.adopt(r); for (const o of this.near(x - 60, x + 20)) if (o.type === 'tunnel' && x > o.x - 20) r.mode = 'bank'; r.inv = 1.6; }
 
   /* Pushing burns energy; time, acorns, tricks and a rival's slipstream bring it back. */
   energy(P, i, dt) {
@@ -274,15 +288,18 @@ near(a, b) {
   /* Nearest rider ahead; with nobody ahead, the nearest one behind. */
   aim(r) { let t = null, d0 = 1200, b = null, d1 = 800; for (const q of this.riders) { if (q === r || q.place || q.mode !== 'road') continue; const d = q.x - r.x; if (d > 30 && d < d0) { d0 = d; t = q; } else if (d < -30 && -d < d1) { d1 = -d; b = q; } } return t || b; }
   fire(r) {
-    if (r.fireT > 0 || r.tumble > 0 || r.place || r.climb || r.mode !== 'road') return; const t = this.aim(r), dir = t && t.x < r.x ? -1 : 1;
-    r.balls--; r.fireT = r.human ? 0.34 : 7 + this.rnd() * 7; this.shots.push({ x: r.x + dir * 20, y: r.y + 52, lane: r.lane, v: Math.max(r.v, 200) + dir * 640, dir, by: r, to: t, t: 0 }); if (t && t.human) this.hitT = this.time; this.ev('fire', r);
+    if (r.fireT > 0 || r.tumble > 0 || r.place || r.climb || r.mode !== 'road') return;
+    r.balls--; r.fireT = r.human ? 0.34 : 7 + this.rnd() * 7; this.launch(r, this.aim(r));
+  }
+  launch(r, t) {
+    const dir = t && t.x < r.x ? -1 : 1; this.shots.push({ x: r.x + dir * 20, y: r.y + 52, lane: r.lane, v: Math.max(r.v, 200) + dir * 640, dir, by: r, to: t, t: 0 }); if (t && t.human) this.hitT = this.time; this.ev('fire', r);
   }
   moveShots(dt) {
     let n = 0;
     for (const s of this.shots) {
       s.t += dt; s.x += s.v * dt; s.y += (44 - s.y) * Math.min(1, dt * 5); if (s.to) s.lane += (s.to.lane - s.lane) * Math.min(1, dt * 6);
       let gone = s.t > 2.2;
-      for (const q of this.riders) if (!gone && q !== s.by && !q.place && q.mode === 'road' && Math.abs(q.x - s.x) < 26 && q.y < 58 && q.tumble <= 0 && q.leap <= 0) { gone = true; if (q.inv <= 0) this.splash(q, s.by); }
+      for (const q of this.riders) if (!gone && q !== s.by && !q.place && q.mode === 'road' && Math.abs(q.x - s.x) < 26 && q.y < 58 && q.tumble <= 0 && q.leap <= 0) { gone = true; if (q.inv <= 0 && !q.remote) this.splash(q, s.by); }
       if (!gone) this.shots[n++] = s; else for (const q of this.riders) q.plan.delete(s);
     }
     this.shots.length = n;

@@ -1,26 +1,23 @@
-# Multiplayer plan
+# Playing together (experimental)
 
-Up to 5 players per session, joined with a 4-letter code, at most 4 sessions, everything in memory on one small server.
+Two to five people race for the Forest Cup; computer rivals fill the empty places. One person makes a room and sends the invitation link, or reads out the four-letter code.
 
-**Ready now** (`forestskating/js/world.js`)
-- One seed makes the same track, rivals and luck everywhere. No `Math.random` or `Math.sin` in the race logic.
-- Fixed steps, 120 a second. `new World({ level, seed, humans: [...], rivals, me })` takes 1 to 5 people; computer rivals fill the empty places.
-- One player's buttons for one step are one byte (`packInput`, `unpackInput`).
-- `tools/net-check.js` runs a five-player race in Node, Chromium and WebKit and compares every bit.
+**Files**
+- `forestskating/js/config.js`: the server's address. Empty = the button is hidden.
+- `forestskating/js/net.js`: rooms, messages, following the others, finishing order.
+- `forestskating/js/world.js`: the race. Same seed = same track everywhere (`tools/net-check.js` checks it).
+- The server is a small relay that passes messages between the people in one room. It is not in git, and neither is the password.
 
-**Network**
-- Browsers cannot send raw UDP. The closest thing that works on iPhone and Android is a WebRTC data channel set to unordered, no retransmits: UDP underneath, late packets are dropped.
-- A normal WebSocket carries what must arrive: code, names, characters, seed, start time, results.
+**How it works**
+- You move your own rider at once. The others are drawn about 0.15 s in the past, along the path their phones report 20 times a second (14 bytes per rider).
+- One player is the host: that phone also moves the computer rivals and keeps the race clock. If the host goes silent for about 2 seconds, another phone takes over.
+- Who gets hit by a snowball is decided on the victim's phone, so a jump that looked right counts.
+- Everybody reports their own finishing time; the host waits 0.3 s and orders them by time.
+- Lost connection: the computer skates for you, and you get your rider back when the line returns.
+- No hearts are lost when playing together, and the scores do not go to the high score list.
 
-**Who decides what**
-- Each phone runs its own rider at once, so buttons never feel late.
-- It sends its rider 20 times a second: step number, position, height, speed, pose and flags, about 12 bytes, with the previous two repeated to cover lost packets.
-- The others are drawn about 100 ms in the past and slid smoothly between updates.
-- The server runs the same `world.js` for the clock, the computer rivals, snowball hits and finishing order. That is enough among friends; it is not proof against cheaters.
-- Why not full lockstep: one phone with a bad connection would freeze everybody.
-
-**Still to do**
-1. Server (Node, one file): sessions, codes, clock, rivals, results. Behind Apache with HTTPS, which phones require.
-2. Lobby: create, join with code, choose a character (each only once), start.
-3. Obstacles that react to the nearest rider (icicles, burrows, snowball forts, rolling balls) should be timed by the server.
-4. Rest area: wait for everybody, then the next level. If someone drops out, a computer rival takes over.
+**Known limits**
+- WebSocket, not UDP: a bad mobile connection can make the others jump a little. Your own rider is never affected.
+- Moving obstacles can differ by a moment between two phones.
+- Reloading the page during a race loses your place; you can join the next cup.
+- Fine among friends, not proof against cheaters.

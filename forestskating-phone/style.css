@@ -57,3 +57,15 @@ span#nm::after{content:"";display:inline-block;width:.1em;height:1em;vertical-al
 .podium div{width:9.5em;text-align:center;background:#54382a;border-radius:.6em .6em 0 0;padding:.4em;font-size:1.1em}
 .podium canvas{width:7.4em;display:block;margin:-2.6em auto 0}.podium b,.podium i{display:block}
 .podium .p1{padding-bottom:3.6em;background:#a8792c}.podium .p2{padding-bottom:1.8em}.panel>.podium{padding-top:2.6em}
+/* playing together */
+.code{letter-spacing:.12em;background:#fff7e0;color:#3a2616;border-radius:.25em;padding:0 .3em}
+.people{display:grid;grid-template-columns:repeat(5,1fr);gap:.6em;margin-bottom:.8em}
+.people div{background:#e3c08a;color:#3a2616;border-radius:.6em;padding:.3em .5em .5em;text-align:center;min-width:8.4em}
+.people .me{background:#fff1c9}
+.people canvas{display:block;height:6em;margin:0 auto}
+.people b,.people small{display:block}
+.people .empty{background:#54382a;color:#fff7e0;display:flex;flex-direction:column;justify-content:center;opacity:.75}
+.people .empty i{font-style:normal;font-size:2.4em;line-height:1}
+#cup small{opacity:.75}
+.ask input{margin-bottom:.7em}
+.field{background:#fff7e0;color:#3a2616;border-radius:.4em;font-size:1.5em;font-weight:800;padding:.15em .6em;min-height:1.6em;margin-bottom:.4em}

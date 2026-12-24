@@ -55,3 +55,11 @@ How this game was made: the prompts about the game, in order and in the original
 > some bots go through obstacles, do fast fix simple
 
 **Result:** the hissing wheel sound is gone and the effects are plain tones. The phone version draws a simpler, slightly rougher picture with far less work, and motion is even on 60, 90 and 120 Hz screens. Rivals hop, duck or ride the rail after a fall instead of passing through things.
+
+### 9. Playing together
+
+> on the actual game it could be labeled experimental or something. perhaps only 2 game rooms or even just one game room can be created. then if another is tried, just say sorry, no capacity or whatever.
+
+> make a complete working game with it. e.g. two players 3 bots.
+
+**Result:** "Play together", marked experimental: make a room, send an invitation link or a four-letter code, and race the whole Forest Cup with two to five people while computer rivals fill the empty places. Names float above the others, everybody meets at the rest area, close finishes show the gap in hundredths, and the podium leads to a rematch. If somebody drops out, the computer skates on for them. One room at a time; the next one is told sorry.
