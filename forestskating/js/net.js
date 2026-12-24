@@ -6,7 +6,7 @@
 const Net = (() => {
   const PID = Math.random().toString(36).slice(2, 10), HZ = 20, BYTES = 14, now = () => performance.now() / 1000;
   let ws = null, on = () => {}, id = 0, code = '', key = '', host = 0, claimAt = -99, me = { n: '', k: 'human', lobby: true, pid: PID }, people = new Map(), alive = 0;
-  let W = null, seats = new Map(), pids = [], heard = new Map(), pend = new Map(), samples = [], sendAt = 0, pingAt = 0, pings = 0, lastTick = 0, doneAt = 0, over = false;
+  let W = null, seats = new Map(), pids = [], heard = new Map(), pend = new Map(), samples = [], sendAt = 0, pingAt = 0, pings = 0, lastTick = 0, doneAt = 0, over = false, knock = 0;
 
   /* ---------- the line to the server ---------- */
   const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
@@ -28,7 +28,7 @@ const Net = (() => {
   /* Lost the line: the race goes on here, and we knock on the same room again for a while. */
   async function lost() {
     on('lost'); const c = code, w = W;
-    for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, i ? 2000 : 400)); if (ws || code !== c || W !== w || !key) return; const r = await dial({ key, do: 'join', code: c }); if (r.ok) { if (W) send({ re: [W.player.i, PID] }); else tell(); on('found'); return; } if (r.err === 'code' || r.err === 'key') break; }
+    for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, i ? 2000 : 400)); if (ws || code !== c || W !== w || !key) return; const r = await dial({ key, do: 'join', code: c }); if (r.ok) { if (W) { send({ re: [W.player.i, PID] }); knock = now() + 1; } else tell(); on('found'); return; } if (r.err === 'code' || r.err === 'key') break; }
     if (!ws && W === w) { W = null; clearInterval(alive); on('gone'); }
   }
 
@@ -37,7 +37,7 @@ const Net = (() => {
   function free(k) { const used = [...people.values()].filter(p => p && p.lobby).map(p => p.k); return used.includes(k) ? Object.keys(CAST).find(x => !used.includes(x)) : k; }
   function begin(d) {
     const i = d.p.findIndex(p => p.id === id); if (i < 0) { for (const p of d.p) { const q = people.get(p.id); if (q) q.lobby = false; } on('people'); return; }
-    seats = new Map(d.p.map((p, n) => [p.id, n])); pids = d.p.map(p => p.pid); heard = new Map(d.p.map(p => [p.id, now()])); pend.clear(); samples = []; pings = 0; sendAt = pingAt = 0; lastTick = now(); doneAt = 0; over = false; me.lobby = false; host = d.host; claimAt = -99;
+    seats = new Map(d.p.map((p, n) => [p.id, n])); pids = d.p.map(p => p.pid); heard = new Map(d.p.map(p => [p.id, now()])); pend.clear(); samples = []; pings = 0; sendAt = pingAt = 0; lastTick = now(); doneAt = knock = 0; over = false; me.lobby = false; host = d.host; claimAt = -99;
     for (const p of people.values()) if (p) p.lobby = false;
     W = on('start', { seed: d.seed, me: i, humans: d.p.map(p => ({ kind: p.k, name: Online.cleanName(p.n) || CAST[p.k] })) }); W.net = true; W.follow = follow; W.goAt = 3; W.count = 3;
     const ev = W.ev; W.ev = (e, x) => { ev(e, x); saw(e, x); }; roles();
@@ -46,17 +46,19 @@ const Net = (() => {
 
   /* ---------- messages ---------- */
   const tidy = t => String(t).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-  function chat(t) { t = tidy(t); if (!t || !ws) return; send({ c: t }); on('chat', { n: me.n, t, me: true, r: W ? W.player : null }); }
+  const stay = () => { if (doneAt) doneAt = Math.max(doneAt, W.time - REST + CHAT_REST); };
+  function chat(t) { t = tidy(t); if (!t || !ws) return; send({ c: t }); stay(); on('chat', { n: me.n, t, me: true, r: W ? W.player : null }); }
   function hear(m) {
     if (m.join) { people.set(m.join, null); send({ me }); on('people'); return; }
     if (m.left) { gone(m.left); return; }
     const f = m.from; m = m.m; if (!f || !m || typeof m !== 'object') return; heard.set(f, now());
     if (m.me) { const p = m.me; people.set(f, { n: Online.cleanName(p.n), k: CAST[p.k] ? p.k : 'human', lobby: !!p.lobby, pid: String(p.pid) }); if (me.lobby && p.lobby && p.k === me.k && f < id) { me.k = free(me.k); send({ me }); } on('people'); }
     else if (m.start) { if (me.lobby && Array.isArray(m.start.p)) begin(m.start); }
-    else if (typeof m.c === 'string') { const p = people.get(f); on('chat', { n: p ? p.n : '?', t: tidy(m.c), r: W && seats.has(f) ? W.riders[seats.get(f)] : null }); return; }
+    else if (typeof m.c === 'string') { if (W) stay(); const p = people.get(f); on('chat', { n: p ? p.n : '?', t: tidy(m.c), r: W && seats.has(f) ? W.riders[seats.get(f)] : null }); return; }
     if (!W) return;
-    if (m.p !== undefined) { if (host === id) send({ q: m.p, to: f, t: W.time }); }
-    else if (m.q !== undefined) { if (m.to === id && f === host) { const t = now(), rtt = t - m.q; samples.push({ rtt, base: m.t + rtt / 2 - t }); if (samples.length > 5) samples.shift(); } }
+    if (m.p !== undefined) { if (host === id) send({ q: m.p, to: f, t: W.time, n: W.level, g: W.goAt || 0 }); }
+    else if (m.q !== undefined) { if (m.to === id && f === host) { const t = now(), rtt = t - m.q; samples.push({ rtt, base: m.t + rtt / 2 - t }); if (samples.length > 5) samples.shift(); if (m.n > W.level && m.n <= LAST) next({ n: m.n, go: m.g || 0, late: true }); } }      // missed the start of a level: catch up
+    else if (m.go !== undefined) { if (host === id && m.go === W.level && W.camp && !W.riders.some(r => r.human && !r.place)) go(); }
     else if (m.host) { if (host !== f && !(now() - claimAt < 3 && host < f)) { host = f; claimAt = now(); samples = []; roles(); on('host'); } }
     else if (m.fin) { if (m.fin[2] === W.level && W.riders[m.fin[0]]) pend.set(m.fin[0], m.fin[1]); }
     else if (m.ord) { if (f === host && m.ord.n === W.level) order(m.ord.l); }
@@ -70,13 +72,13 @@ const Net = (() => {
   function gone(i) {
     people.delete(i); if (W && seats.has(i)) { const r = W.riders[seats.get(i)]; seats.delete(i); if (r !== W.player) { W.toBot(r); on('left', r); } }
     if (W && host === i) { host = Math.min(id, ...[...seats.keys()].filter(k => people.has(k))); samples = []; }
-    if (W) roles(); on('people');
+    if (W) { roles(); on('host'); } on('people');
   }
   /* Somebody whose line broke is here again and gets the rider back. */
   function back(b) {
     for (const [k, i] of seats) if (i === b.i) seats.delete(k); seats.set(b.id, b.i); heard.set(b.id, now()); const r = W.riders[b.i]; W.toHuman(r);
-    if (b.id === id) { host = b.host; samples = []; W.time = b.t; if (W.level < b.n) next({ n: b.n, go: b.go, late: true }); for (const q of W.riders) if (q !== r) q.snaps = []; if (b.x > r.x) W.moveTo(r, b.x); on('cup', b.cup); order(b.ord, true); }
-    roles(); if (r !== W.player) on('back', r);
+    if (b.id === id) { knock = 0; host = b.host; samples = []; W.time = b.t; if (W.level < b.n) next({ n: b.n, go: b.go, late: true }); for (const q of W.riders) if (q !== r) q.snaps = []; if (b.x > r.x) W.moveTo(r, b.x); on('cup', b.cup); order(b.ord, true); }
+    roles(); if (r !== W.player) on('back', r); else on('host');
   }
 
   /* ---------- during the race ---------- */
@@ -120,28 +122,33 @@ const Net = (() => {
       if (samples.length) { const b = samples.reduce((a, q) => q.rtt < a.rtt ? q : a), d = b.base + t - W.time; W.time += Math.abs(d) > 0.3 ? d : d * 0.06; }
       const up = k => t - (heard.get(k) || 0) < 1.8; if (ws && !up(host) && ![...seats.keys()].some(k => k < id && k !== host && up(k))) { host = id; claimAt = t; send({ host: 1 }); roles(); on('host'); }
     } else judge();
+    if (W && W.order.length === W.riders.length && !doneAt) doneAt = W.time;
+    if (knock && t >= knock) { knock = t + 1; send({ re: [W.player.i, PID] }); }
   }
 
   /* ---------- the finish: the host waits a blink for late news, then puts people in order of their own times ---------- */
-  function judge(now0) {
+  const REST = 45, CHAT_REST = 20;      // seconds by the fire when everybody is in; a chat message always leaves time for an answer
+  function settle(now0) {
     const l = [...pend].filter(([i, t]) => !W.riders[i].place && (now0 || W.time > t + 0.3)).sort((a, b) => a[1] - b[1]); if (l.length) share(l);
     if (W.camp) { const rest = W.riders.filter(r => !r.place && (r.human ? W.camp.t > 60 : W.camp.t > 13) && !pend.has(r.i)).sort((a, b) => b.x - a.x); if (rest.length) share(rest.map(r => [r.i, W.time])); }
-    if (W.order.length === W.riders.length) { if (!doneAt) doneAt = W.time; if (W.time - doneAt > 14) go(); }
   }
+  function judge() { settle(); if (doneAt && W.time - doneAt > REST) go(); }
+  /* Anybody by the fire may press the button; the host does the moving on. */
+  function press() { if (!W) return; if (host === id) go(); else send({ go: W.level }); }
   function share(l) { const all = W.order.map(r => [r.i, r.ft]).concat(l); send({ ord: { n: W.level, l: all } }); order(all); }
   function order(l, quiet) {
     for (const [i, t] of l) { const r = W.riders[i]; if (!r || r.place) continue; r.ft = t; if (r.remote) { r.tumble = r.leap = r.spin = 0; r.snaps = []; } else if (r.leap > 0) { r.leap = 0; r.vy = 0; r.ground = false; } if (quiet) { W.order.push(r); r.place = W.order.length; r.home = W.homeOf(r); } else W.arrive(r); if (r.human && !W.camp) W.camp = { n: W.level, t: 0 }; if (r === W.player) W.ev('finish', { n: W.level, place: r.place, r }); }
   }
   function go() {
-    if (!W || host !== id) return; judge(true); const rest = W.riders.filter(r => !r.place).sort((a, b) => b.x - a.x); if (rest.length) share(rest.map(r => [r.i, W.time]));
-    if (W.level >= LAST) { send({ end: 1 }); finish(); } else { const d = { n: W.level + 1, go: W.time + 2.8 }; send({ next: d }); next(d); }
+    if (!W || host !== id) return; settle(true); const rest = W.riders.filter(r => !r.place).sort((a, b) => b.x - a.x); if (rest.length) share(rest.map(r => [r.i, W.time]));
+    if (W.level >= LAST) { send({ end: 1 }); finish(); } else { const d = { n: W.level + 1, go: W.time + CAMP_COUNT }; send({ next: d }); next(d); }
   }
   function next(d) { while (W.level < d.n) { if (!W.levels.some(L => L.n === W.level + 1)) W.addLevel(W.level + 1); pend.clear(); doneAt = 0; for (const r of W.riders) { r.snaps = []; r.ft = 0; r.ex = undefined; } on('next', d); } W.goAt = d.go; W.count = Math.max(0, d.go - W.time); if (W.count <= 0) W.goAt = 0; }
   function finish() { W = null; on('end'); }
 
   return {
     // look: is a room open? One more try if the line is shaky
-    set on(f) { on = f; }, async look() { const r = await dial({ do: 'look' }); if (r.open !== undefined) return r; await new Promise(k => setTimeout(k, 500)); return dial({ do: 'look' }); }, create: (k, n, who) => enter({ key: k, do: 'create' }, n, who), join: (k, c, n, who) => enter({ key: k, do: 'join', code: c }, n, who), leave() { code = ''; key = ''; leave(); }, start, tick, go, chat,
+    set on(f) { on = f; }, async look() { const r = await dial({ do: 'look' }); if (r.open !== undefined) return r; await new Promise(k => setTimeout(k, 500)); return dial({ do: 'look' }); }, create: (k, n, who) => enter({ key: k, do: 'create' }, n, who), join: (k, c, n, who) => enter({ key: k, do: 'join', code: c }, n, who), leave() { code = ''; key = ''; leave(); }, start, tick, go: press, chat, get rest() { return W && doneAt ? Math.max(0, REST - (W.time - doneAt)) : 0; },
     lobby() { me.lobby = true; me.k = free(me.k); tell(); }, choose(k) { me.k = free(k); tell(); }, get taken() { return [...people.values()].filter(p => p && p.lobby).map(p => p.k); },
     get list() { return [[id, me], ...people].filter(([, p]) => p).sort((a, b) => a[0] - b[0]).map(([i, p]) => ({ id: i, n: p.n, k: p.k, lobby: p.lobby, me: i === id, host: i === lobbyHost() })); },
     get code() { return code; }, get key() { return key; }, get isHost() { return host === id; }, get canStart() { return lobbyHost() === id; }, get hostRider() { return W && seats.has(host) ? W.riders[seats.get(host)] : null; }, get inRace() { return !!W; },

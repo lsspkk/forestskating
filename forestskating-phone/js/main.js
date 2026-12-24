@@ -10,7 +10,9 @@
   const OY = PHONE ? 66 : 0, HZ = PHONE ? 1.18 : 1, LEAD = PHONE ? 350 : 300, HUD_H = 172;
   const inf = () => W && W.level > LAST, metres = () => Math.max(0, Math.floor((W.player.x - levelStart(LAST + 1) - 60) / PX_PER_M));
   const seen = store.get('seen2', {});
-  let W, state = 'menu', S, cam = 0, lead = LEAD, shake = 0, parts = [], pops = [], banner = null, overT = 0, lastTake = {}, prevAhead = null, flying = null, escape = null, hudT = 0, talk = null, camp = null, clock = 0, acc = 0, robot = null, sentHome = false, frost = 0;
+  let W, state = 'menu', S, cam = 0, lead = LEAD, shake = 0, parts = [], pops = [], banner = null, overT = 0, lastTake = {}, prevAhead = null, flying = null, escape = null, hudT = 0, talk = null, camp = null, clock = 0, acc = 0, robot = null, sentHome = false, frost = 0, night = 0;
+  /* The fire you sit at, or have just left. */
+  const fireX = () => { const L = W.levels.find(L => L.n === (W.camp ? W.camp.n : W.level - 1)); return (L ? L.x1 : W.cur().x0) + 450; };
   const flake = Array.from({ length: PHONE ? 60 : 130 }, () => ({ x: Math.random() * 1750, y: Math.random() * 790, s: 0.3 + Math.random() * 0.62, p: Math.random() * 6 }));
   const ordinal = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const esc = t => String(t).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
@@ -25,7 +27,7 @@
   const cupList = () => W.riders.map(r => ({ r, p: S.cup[r.kind] || 0 })).sort((a, b) => b.p - a.p || a.r.i - b.r.i);
   const leader = () => { let k = null, m = 0; for (const r of W.riders) if ((S.cup[r.kind] || 0) > m) { m = S.cup[r.kind]; k = r.kind; } return k; };
   function start(save) {
-    lobbyOn = false; S = Object.assign(fresh(), save, { combo: 0 }); if (!CAST[S.who]) S.who = 'human'; S.cup = Object.assign({}, S.cup); parts = []; pops = []; flying = talk = camp = prevAhead = null; lastTake = {}; sentHome = false; frost = 0;
+    lobbyOn = false; S = Object.assign(fresh(), save, { combo: 0 }); if (!CAST[S.who]) S.who = 'human'; S.cup = Object.assign({}, S.cup); parts = []; pops = []; flying = talk = camp = prevAhead = null; lastTake = {}; sentHome = false; frost = night = 0;
     W = new World({ level: S.level, cp: S.cp, seed: S.seed, ev: onEvent, humans: S.net ? S.net.humans : [{ kind: S.who }], me: S.net ? S.net.me : 0, rivals: S.rivals }); acc = 0; S.rivals = W.bots.map(b => b.kind); W.player.balls = Math.max(W.player.balls, S.balls || 0); W.player.diamonds = S.diamonds; S.dist = W.player.x; S.lead = leader(); warm();
     lead = LEAD; cam = W.player.x - lead; Bg.set(S.level); state = 'play'; show(null); Sound.music(true, S.level); snapshot(); fixZoom();
     if (inf()) say('INFINITY MODE', metres() > 5 ? `Carrying on from ${metres()} m` : 'No game over. How far can you go?', 2.8); else say(`LEVEL ${S.level}`, levelName(S.level) + (S.cp ? `, save point ${S.cp}` : ''), 2.6);
@@ -72,8 +74,9 @@
       case 'throw': if (x > cam && x < cam + VW + 200) snd('squeak'); break;
       case 'bail': if (mine) { snd('bail'); pop('RUN!', '#9ff0ff'); } break;
       case 'back': if (mine) { snd('back'); if (live) award(100, 'Back on board'); } break;
+      case 'slam': if (vis) { puff(d.x + 75, GY + 8, 18, '#eaf6ff', 420, 220); snd('crash'); if (live && Math.abs(d.x - P.x) < 700) shake = Math.max(shake, 9); } break;
       case 'shard': if (vis) { puff(d.x + 17, GY, 10, '#d4f1ff', 260, 200); snd('shard'); } break;
-      case 'clear': if (live && mine) { const o = d.o, k = o.type || 'bank'; seen[k] = (seen[k] || 0) + 1; S.combo++; if (S.combo % 5 === 0 && S.combo <= 20) pop(`COMBO x${1 + S.combo / 5}`, '#ffe27a', undefined, sy(P) - 140); award({ snow: 30, high: 30, rail: 80, gap: 50, stoat: 80, icicle: 60, ball: 60, swing: 60, ice: 150, ramp: 10, climb: 150, hole: 40, fort: 60 }[o.type] || 40); } break;
+      case 'clear': if (live && mine) { const o = d.o, k = o.type || 'bank'; seen[k] = (seen[k] || 0) + 1; S.combo++; if (S.combo % 5 === 0 && S.combo <= 20) pop(`COMBO x${1 + S.combo / 5}`, '#ffe27a', undefined, sy(P) - 140); award({ snow: 30, high: 30, rail: 80, gap: 50, stoat: 80, icicle: 60, ball: 60, swing: 60, ice: 150, gate: 150, thump: 120, ramp: 10, climb: 150, hole: 40, fort: 60 }[o.type] || 40); } break;
       case 'pack': if (mine) { snd('pack'); pop(`Snowballs: ${d.balls}`, '#d4f1ff'); hudT = 0; } if (vis) puff(x, GY - 10, 6, '#ffffff', 160, 120); break;
       case 'fire': if (vis) { snd('throw'); puff(x + 20, y - 52, 3, '#ffffff', 80, 30); } hudT = 0; break;
       case 'splat': if (vis) puff(x + 8, y - 56, 16, '#ffffff', 300, 200); if (d.by === P && live) { snd('splat'); S.score += 150; pop(`Hit ${d.r.name}! +150`, '#b9f5c0', P.x + 40, sy(P) - 150); if (Math.random() < 0.7) speak(d.r, any(HIT), 1.8); } else if (mine) { snd('splat'); shake = 9; pop(`${d.by.name} hit you!`, '#ffb3a8', x + 40, sy(P) - 140); if (PHONE && navigator.vibrate) navigator.vibrate(40); } break;
@@ -98,20 +101,20 @@
   /* ---------- the rest area: wait by the fire, see who comes, collect cup points ---------- */
   function campPanel(d) {
     const b = PLACE_BONUS[d.place], lastOne = d.n === LAST;
-    show(`<div class="panel camp"><h2>${['', 'You won the level!', 'Second place', 'Third place', 'Fourth place', 'Last, but here'][d.place]}</h2><p>+${b} points and ${d.place === 1 ? 'two diamonds' : 'a diamond'}. Hot juice by the fire${S.net ? '' : ': all hearts back'}.</p><table id="cup"></table><button data-a="go" disabled>${lastOne ? 'See who won the cup' : `On to ${levelName(d.n + 1)}`}</button></div>${S.net ? `<div class="side">${chatBox(3)}</div>` : ''}`, { ...chatActs(() => { campPanel(d); campTable(); }), go: S.net ? () => Net.go() : lastOne ? ceremony : leaveCamp }, 'camp');
+    show(`<div class="sign">Camp ${esc(levelName(d.n))}</div><div class="panel camp"><h2>${['', 'You won the level!', 'Second place', 'Third place', 'Fourth place', 'Last, but here'][d.place]}</h2><p>+${b} points and ${d.place === 1 ? 'two diamonds' : 'a diamond'}. Hot juice by the fire${S.net ? '' : ': all hearts back'}.</p><table id="cup"></table><button data-a="go" disabled>${lastOne ? 'See who won the cup' : `On to ${levelName(d.n + 1)}`}</button><p id="rest"></p></div>${S.net ? `<div class="side">${chatBox(3)}</div>` : ''}`, { ...chatActs(() => { campPanel(d); campTable(); }), go: S.net ? () => Net.go() : lastOne ? ceremony : leaveCamp }, 'camp');
     drawChat();
   }
   function enterCamp(d) {
     state = 'camp'; const P = W.player, b = PLACE_BONUS[d.place]; if (S.hearts <= 0) S.hearts = 1; S.score += b; P.diamonds += d.place === 1 ? 2 : 1; S.hearts = MAX_HEARTS; Sound.play('finish'); puff(P.x + 60, GY - 200, 50, '#8ff0ff', 520); banner = null; pops = []; store.set('seen2', seen);
     down.clear(); edge.clear(); camp = { n: d.n, place: d.place, b };
     campPanel(d);
-    campTable(); const k = camp; if (!S.net) setTimeout(() => { const q = ui.querySelector('.camp button'); if (camp === k && q) { q.disabled = false; q.focus({ preventScroll: true }); } }, 1500);
+    campTable(); const k = camp; if (!S.net) setTimeout(() => { const q = ui.querySelector('.panel.camp button'); if (camp === k && q) { q.disabled = false; q.focus({ preventScroll: true }); } }, 1500);
   }
   const nameOf = r => r === W.player ? 'You' : esc(r.name);
-  /* Playing together: the button waits for the last person, and one of the players presses it for everybody. */
+  /* Playing together: the button waits for the last person, and then anybody can press it for everybody. */
   function campButton() {
-    const q = ui.querySelector('.camp button'); if (!q || !camp || !S.net) return; const out = W.riders.filter(r => r.human && !r.place), h = Net.hostRider;
-    q.disabled = out.length > 0 || !Net.isHost; q.innerHTML = out.length ? `Waiting for ${out.map(nameOf).join(', ')}` : !Net.isHost ? `${h ? nameOf(h) : 'Somebody'} starts the next one` : camp.n === LAST ? 'See who won the cup' : `On to ${levelName(camp.n + 1)}`;
+    const q = ui.querySelector('.panel.camp button'); if (!q || !camp || !S.net) return; const out = W.riders.filter(r => r.human && !r.place);
+    q.disabled = out.length > 0; q.innerHTML = out.length ? `Waiting for ${out.map(nameOf).join(', ')}` : camp.n === LAST ? 'See who won the cup' : `On to ${levelName(camp.n + 1)}`;
   }
   function faces() { ui.querySelectorAll('canvas[data-k]').forEach(k => { const g = k.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); drawFace(g, k.dataset.k, 24, 29, 0.86); }); }
   function campTable() {
@@ -223,15 +226,16 @@
   const HELP = [
     ['snow', `${kb('jump')} Jump over snow, presents, logs and gaps. Hold for a higher jump.`], ['rail', `${kb('jump')} Hop on a rail, then balance with ${kb('left')} ${kb('right')}. It gets harder the longer it lasts.`], ['high', `Hold ${kb('duck')} to duck under high rails.`], ['climb', `${kb('up')} Grab on, then press ${kb('up')} again and again to climb over.`],
     ['stoat', `The big stoat can't be jumped. ${kb('brake')} until it moves aside, then pass.`], ['fort', `Stoats throw snowballs: jump the low ones, duck the high ones.`], ['tunnel', `${kb('up')} Run along the snowbank. ${kb('up')} again to land on your board.`], ['ice', 'Ice: hands off everything! One touch costs all your hearts and sends you back to the start.'],
+    ['gate', `The great gate: ${kb('brake')} all the way to a stop, wait for the green light, then go.`], ['thump', `The ice thumper pounds the road on later levels. ${kb('brake')}, let it hit, and go when it lifts.`],
   ];
   function help(back, label) {
     show(`<div class="panel"><h2>How to play</h2><div class="help">${HELP.map((h, i) => `<div><canvas data-i="${i}" width="440" height="230"></canvas>${h[1]}</div>`).join('')}</div>
       <p><b>The race:</b> finishing order gives cup points, and everybody meets at the rest area after each level. Hold ${PHONE ? kb('right') : '<kbd>D</kbd>'} to push. That uses energy, which acorns give back. Skating right behind a rival gives you a slipstream: more speed and energy for free. Pick up snowballs and throw them with ${PHONE ? kb('fire') : '<kbd>Q</kbd>'}; jump when one comes at you. ${kb('jump')} in the air does a trick: more energy if you land it, a stumble if you don't.</p>
       <p>${PHONE ? 'The <b>diamond</b> button' : '<kbd>E</kbd>'} spends a diamond on a flying leap. Three hearts; save points and ${ACORNS_PER_HEART} acorns give one back.${PHONE ? '' : ' Arrow keys work too. <kbd>Esc</kbd> pause, <kbd>M</kbd> mute, <kbd>F</kbd> full screen.'}</p><button data-a="b">${label || 'Back'}</button></div>`, { b: back }, 'dim', back);
     ui.querySelectorAll('.help canvas').forEach(k => {
-      const g = k.getContext('2d'), t = HELP[k.dataset.i][0]; g.fillStyle = '#bfe0f3'; g.fillRect(0, 0, 440, 230); g.fillStyle = '#f4faff'; g.fillRect(0, 110, 440, 60); g.fillStyle = '#535964'; g.fillRect(0, 150, 440, 60); g.fillStyle = '#fff'; g.fillRect(0, 206, 440, 30); const z = t === 'climb' ? 0.55 : 0.86; g.translate(0, 182); g.scale(z, z); g.translate(0, -GY);
-      const o = { type: t, x: 0, w: { snow: 130, rail: 330, high: 170, tunnel: 700, stoat: 84, ice: 300, climb: 210, fort: 44 }[t], h: { snow: 50, rail: RAIL_H, climb: 240 }[t] || 50, seed: 4, state: t === 'fort' ? 2 : 0, skin: t === 'climb' ? 'tree' : 0, bx: 42, z: 0, dz: 0, fx: 150, by: 76, rot: 1, lead: 200, tail: 100, bank: [{ x: 250, w: 46, h: 34, kind: 0 }] };
-      const X = { snow: 200, rail: 130, high: 180, tunnel: 60, stoat: 330, ice: 130, climb: 400, fort: 230 }[t], P = { snow: [265, 72, 'air'], rail: [250, RAIL_H, 'grind'], high: [265, 0, 'duck'], climb: [452, 120, 'climb'], tunnel: [180, 100, 'run'], stoat: [150, 0, 'ride'], fort: [130, 0, 'duck'], ice: [270, 0, 'ride'] }[t], who = store.get('who', 'human');
+      const g = k.getContext('2d'), t = HELP[k.dataset.i][0]; g.fillStyle = '#bfe0f3'; g.fillRect(0, 0, 440, 230); g.fillStyle = '#f4faff'; g.fillRect(0, 110, 440, 60); g.fillStyle = '#535964'; g.fillRect(0, 150, 440, 60); g.fillStyle = '#fff'; g.fillRect(0, 206, 440, 30); const z = t === 'climb' ? 0.55 : t === 'gate' || t === 'thump' ? 0.45 : 0.86; g.translate(0, 182); g.scale(z, z); g.translate(0, -GY);
+      const o = { type: t, x: 0, w: { snow: 130, rail: 330, high: 170, tunnel: 700, stoat: 84, ice: 300, climb: 210, fort: 44, gate: 84, thump: 150 }[t], per: 6, ph: t === 'thump' ? 0.44 : 0, h: { snow: 50, rail: RAIL_H, climb: 240 }[t] || 50, seed: 4, state: t === 'fort' ? 2 : 0, skin: t === 'climb' ? 'tree' : 0, bx: 42, z: 0, dz: 0, fx: 150, by: 76, rot: 1, lead: 200, tail: 100, bank: [{ x: 250, w: 46, h: 34, kind: 0 }] };
+      const X = { snow: 200, rail: 130, high: 180, tunnel: 60, stoat: 330, ice: 130, climb: 400, fort: 230, gate: 480, thump: 460 }[t], P = { gate: [390, 0, 'ride'], thump: [340, 0, 'ride'], snow: [265, 72, 'air'], rail: [250, RAIL_H, 'grind'], high: [265, 0, 'duck'], climb: [452, 120, 'climb'], tunnel: [180, 100, 'run'], stoat: [150, 0, 'ride'], fort: [130, 0, 'duck'], ice: [270, 0, 'ride'] }[t], who = store.get('who', 'human');
       const ovw = VW; VW = 900; if (t === 'tunnel') bankAt(g, o, X); obsBack(g, o, X, 0.4); const rider = () => { g.save(); g.translate(P[0], GY - P[1]); drawRider(g, who, { mode: P[2], u: 1 }); g.restore(); };
       if (t !== 'tunnel') rider(); if (t === 'stoat') stoatAt(g, o, X, 0.4); else if (t !== 'climb') obsFront(g, o, X, 0.4); if (t === 'tunnel') rider(); VW = ovw;
     });
@@ -370,6 +374,8 @@
     clock += dt; acc = Math.min(acc + dt, 0.1); const n = Math.max(0, Math.round(acc / TICK)); acc -= n * TICK;
     for (let i = 0; i < n && state !== 'over'; i++) { for (const r of W.riders) { r.px = r.x; r.py = r.y; } const me = []; if (state !== 'menu') me[W.player.i] = robot ? robot(W) : state === 'play' ? readInput(i === 0) : noInput(); W.update(TICK, state === 'menu' ? null : me); }
     if (S.net) { Net.tick(); if (state === 'over') return; }
+    if (S.net && state === 'camp') { const q = $('#rest'), t = Math.ceil(Net.rest), s = t ? `Moving on in ${t} s` : 'Warm your paws, the others are coming'; if (q && q.textContent !== s) q.textContent = s; }
+    night = clamp(night + (state === 'camp' ? dt / 1.2 : -dt / 1.5), 0, 1); if (state === 'camp' && Math.random() < dt * 9) { const f = fireX(); parts.push({ x: f + (Math.random() - 0.5) * 24, y: GY - 80, vx: (Math.random() - 0.5) * 60, vy: -210 - Math.random() * 130, t: 0.9 + Math.random() * 0.7, s: 0.3 + Math.random() * 0.3, col: Math.random() < 0.5 ? '#ffb52e' : '#ff7a2a' }); }
     if (sentHome) backToStart();
     between = clamp(acc / TICK + 0.5, 0, 1);
     const P = W.player;
@@ -429,8 +435,9 @@
     }
     for (const o of W.near(P.x + 5, P.x + 950)) {
       if (o.type === 'rail' && o.perch && P.grind === o) { const d = o.x + o.perch - P.x; if (d > -10) key(KN.jump, o.x + o.perch - cam, GY - o.h - 76, d < P.v * 0.42); continue; }
-      const a = ACTION[o.type]; if (!a || o.type === 'ice' || know(o.type) || P.ghost.has(o) || P.grind === o) continue; let x = o.x + Math.min(o.w / 2, 60), y = GY - o.h - 60, d = o.x - P.x, hot, t = a;
+      const a = ACTION[o.type]; if (!a || o.type === 'ice' || know(o.type) && !blocks(o) || P.ghost.has(o) || P.grind === o) continue; let x = o.x + Math.min(o.w / 2, 60), y = GY - o.h - 60, d = o.x - P.x, hot, t = a;
       if (o.type === 'stoat') { const m = stoatMeets(o, o.bx - P.x, Math.max(60, P.v), W.time); if (o.bx - P.x > 520 || o.bx < P.x) continue; key(m ? KN.brake : 'GO!', o.bx - cam, GY - 142, m); continue; }
+      if (blocks(o)) { if (d < 0 || d > 820) continue; const m = shutMeets(o, d, Math.max(220, P.v), W.time); key(!m ? 'GO!' : P.v < 40 ? 'WAIT' : KN.brake, o.x + (o.type === 'gate' ? 42 : 75) - cam, GY - 215, m); continue; }
       if (o.type === 'ball') { x = o.bx; d = o.bx - P.x; hot = d < (P.v - o.vx) * HALF_AIR * 1.3; y -= 14; }
       else if (o.type === 'fort') { if (!o.state || o.state > 2) continue; t = o.high ? KN.duck : KN.jump; x = o.state === 2 ? o.bx : o.fx; d = o.bx - P.x; y = GY - 176; hot = o.state === 2 && d < (P.v + 300) * HALF_AIR * 1.3; }
       else if (o.type === 'climb') { x = o.x + 20; y = GY - 150; hot = d < o.lead; }
@@ -456,9 +463,10 @@
   }
   function render(dt) {
     c.setTransform(RS, 0, 0, RS, 0, 0); c.globalAlpha = 1; if (OY) c.translate(0, -OY); if (shake > 0) { c.translate(VW / 2 + (Math.random() - 0.5) * shake, VH / 2 + (Math.random() - 0.5) * shake); c.scale(1.025, 1.025); c.translate(-VW / 2, -VH / 2); }
+    const zf = night * night * (3 - 2 * night), fx = fireX() - cam; if (zf > 0) { const k = 1 + 0.2 * zf; c.translate(fx, GY + 20); c.scale(k, k); c.translate(-fx, -GY - 20); }      // closer to the fire
     const time = W.time, obs = W.near(cam - 300, cam + VW + 200), on = (x, m) => x > cam - m && x < cam + VW + m;
     Bg.back(c, cam, time, () => {
-      for (let k = Math.max(0, Math.floor((cam - 900) / 1300)); k * 1300 + 700 < cam + VW + 20; k++) put(c, OB.lands[k % 5][Math.floor(clock * 8 + k) % 6], k * 1300 + 700 - cam, 527);
+      for (let k = Math.max(0, Math.floor((cam - 900) / 1300)); k * 1300 + 700 < cam + VW + 20; k++) put(c, OB.lands[k % OB.lands.length][Math.floor(clock * 8 + k) % 6], k * 1300 + 700 - cam, 527);
       for (const o of obs) if (o.type === 'tunnel') bankAt(c, o, o.x - cam);
       for (const L of W.levels) { if (L.n <= LAST && on(L.x1 + 440, 500)) { put(c, OB.camp, L.x1 + 60 - cam, 520); put(c, OB.fire[Math.floor(clock * 11) % 6], L.x1 + 450 - cam, 520); put(c, Sprites.glow, L.x1 + 330 - cam, 365, 0.94, 0.94); } for (const s of L.saves) if (on(s.x, 200)) { put(c, OB.flag[s.hit ? 1 : 0][Math.floor(clock * 7) % 6], s.x - cam, GY); put(c, Sprites.glow, s.x - cam - 134, GY - 185); } }
     });
@@ -481,12 +489,13 @@
     for (const o of obs) if (o.type === 'stoat' && o.z >= 0.3) stoatAt(c, o, o.bx - cam, time);
     Bg.tint(c); const fall = Bg.fall, n = Math.min(flake.length, (PHONE ? 10 : 60) + fall * (PHONE ? 7 : 28)); for (let i = 0; i < n; i++) { const f = flake[i]; put(c, OB.flake, f.x + Math.sin(clock * 1.5 + f.p) * 9, f.y, f.s, f.s); }
     if (fall > 1.6 && !PHONE) { c.fillStyle = `rgba(228,236,244,${(fall - 1.6) * 0.13})`; c.fillRect(0, 0, VW, VH + OY); }
+    if (zf > 0) { const f = 1 + 0.03 * Math.sin(clock * 11) + 0.02 * Math.sin(clock * 23); c.globalAlpha = zf; put(c, OB.night, fx, GY - 70, 1.35 * f, 1.35 * f); c.globalAlpha = 1; put(c, OB.fire[Math.floor(clock * 11) % 6], fx, 520, 1 + 0.25 * zf, 1 + 0.25 * zf); }
     if (talk && on(talk.r.x, 40)) bubble(c, talk.t, clamp(talk.r.x - cam, 130, VW - 140), sy(talk.r) - 122);
     if (state === 'menu') return;
     c.setTransform(RS, 0, 0, RS, 0, 0); c.translate(0, -OY); hints(); warning(); if (frost > 0) freeze(dt);
     for (const q of pops) { c.globalAlpha = Math.min(1, q.t * 2.5); label(c, q.txt, clamp(q.x - cam, 170, VW - 220), q.y, 22, q.col); } c.globalAlpha = 1; c.translate(0, OY);
     if ((hudT -= dt) <= 0 || state === 'camp') { if (hudT <= 0) hud(); if (hudT <= 0) hudT = PHONE ? 0.2 : 0.12; }
-    if (W.count > 0 && state === 'play') label(c, String(Math.min(3, Math.ceil(W.count / 0.8))), VW / 2, 400, 130, '#fff');
+    if (W.count > 0 && state === 'play') label(c, W.count > 2.4 ? 'GET READY' : String(Math.ceil(W.count / 0.8)), VW / 2, 400, W.count > 2.4 ? 70 : 130, '#fff');
     if (banner && !(W.count > 0 && banner.m < 1)) { const a = clamp(Math.min(banner.d * 3, (banner.m - banner.d) * 5 + 0.05), 0, 1); c.globalAlpha = a; label(c, banner.t, VW / 2, 206, 52, '#fff'); if (banner.sub) label(c, banner.sub, VW / 2, 242, 23, '#ffe9b0'); c.globalAlpha = 1; }
   }
 

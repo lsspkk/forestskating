@@ -45,7 +45,17 @@ const LEVEL_NAMES = ['Pine Road', 'Pink Dusk Pass', 'Aurora Highway', 'Blizzard 
 const levelName = n => n > LAST ? 'Infinity zone ' + (n - LAST) : LEVEL_NAMES[n - 1];
 
 /* What the player has to do for each obstacle (used for hints + help). */
-const ACTION = { snow: KN.jump, gap: KN.jump, icicle: KN.jump, ball: KN.jump, stoat: KN.brake, rail: KN.jump, high: KN.duck, swing: KN.duck, tunnel: KN.up, climb: KN.up, hole: KN.jump, fort: KN.jump, ice: 'HANDS OFF', ramp: null };
+const ACTION = { snow: KN.jump, gap: KN.jump, icicle: KN.jump, ball: KN.jump, stoat: KN.brake, rail: KN.jump, high: KN.duck, swing: KN.duck, tunnel: KN.up, climb: KN.up, hole: KN.jump, fort: KN.jump, ice: 'HANDS OFF', ramp: null, gate: KN.brake, thump: KN.brake };
+/* Things you can only wait for: the great gate and the ice thumper. lift: 0 is down on the road, 1 is all the way up. */
+const blocks = o => o.type === 'gate' || o.type === 'thump', GATE_UP = 185, THUMP_UP = 430;
+function lift(o, time) {
+  const c = time / o.per + o.ph, u = c - Math.floor(c), e = t => t * t * (3 - 2 * t);
+  if (o.type === 'gate') return u < 0.58 ? 0 : u < 0.66 ? e((u - 0.58) / 0.08) : u < 0.94 ? 1 : 1 - e((u - 0.94) / 0.06);
+  if (u < 0.42) return 0; if (u < 0.56) return e((u - 0.42) / 0.14); if (u < 0.96) return 1; const f = (u - 0.96) / 0.04; return 1 - f * f;
+}
+const shut = (o, time) => lift(o, time) * (o.type === 'gate' ? GATE_UP : THUMP_UP) < 100;
+/* Would a rider at this distance and speed run into it? */
+function shutMeets(o, d, v, time) { const a = (d - 20) / v, b = (d + (o.type === 'gate' ? 20 : o.w + 14)) / v; for (let t = Math.max(0, a - 0.1); t <= b + 0.12; t += 0.05) if (shut(o, time + t)) return true; return false; }
 /* The stoat: sits in the road, darts to one side, comes back. z is -1 (far edge) .. 1 (near edge). */
 function stoatZ(o, time) { const c = time / o.per + o.ph, k = Math.floor(c), u = c - k, side = k % 2 ? 1 : -1, e = t => t * t * (3 - 2 * t); return u < 0.36 ? 0 : u < 0.44 ? side * e((u - 0.36) / 0.08) : u < 0.9 ? side : side * (1 - e((u - 0.9) / 0.1)); }
 const stoatBlocks = (o, time) => Math.abs(stoatZ(o, time)) < 0.55;
@@ -69,15 +79,15 @@ function genLevel(n, seed = 0) {
 
   const queue = ({
     1: ['snow', 'high', 'snow', 'rail', 'hole', 'stoat', 'climb:tree', 'high', 'snow', 'rail', 'hole'],
-    2: ['gap', 'climb:pile', 'tunnel', 'rail:perch', 'ramp', 'stoat', 'gap', 'hole', 'high', 'climb:tree'],
-    3: ['fort', 'icicle', 'ice', 'climb:peek', 'fort', 'rail:perch', 'icicle', 'stoat', 'tunnel'],
-    4: ['ball', 'ice', 'climb:ice', 'swing', 'sled', 'high', 'rail:perch', 'fort', 'climb:peek', 'ball', 'stoat'],
-    5: ['sled', 'gap', '+gap', '+gap', 'ice', 'climb:ice', 'swing', 'rail:perch', 'high', '+snow'],
-  }[n] || []).slice();
+    2: ['gap', 'climb:pile', 'tunnel', 'rail:perch', 'ramp', 'stoat', 'gap', 'hole', 'gate', 'high', 'climb:tree'],
+    3: ['fort', 'icicle', 'ice', 'climb:peek', 'fort', 'rail:perch', 'gate', 'icicle', 'stoat', 'tunnel'],
+    4: ['ball', 'ice', 'thump', 'climb:ice', 'swing', 'gate', 'sled', 'high', 'rail:perch', 'fort', 'climb:peek', 'ball', 'stoat'],
+    5: ['sled', 'gap', '+gap', '+gap', 'ice', 'thump', 'climb:ice', 'swing', 'gate', 'rail:perch', 'high', '+snow'],
+  }[n] || ['snow', 'thump', 'rail', 'gate']).slice();
   const pool = [['snow', 4], ['rail', 4], ['high', 3.5], ['stoat', 2.5], ['hole', 3], ['climb', 2.5]];
   if (n >= 2) pool.push(['tunnel', 1.8], ['ramp', 1.4], ['gap', 3]);
   if (n >= 3) pool.push(['ice', 3], ['icicle', 2.5], ['fort', 3]);
-  if (n >= 4) pool.push(['ball', 2], ['sled', 2], ['swing', 2.2]);
+  if (n >= 4) pool.push(['ball', 2], ['sled', 2], ['swing', 2.2], ['thump', 2.4]);
   // short tight series: "+" means close behind the one before
   const COMBOS = [['snow', '+high'], ['high', '+snow'], ['hole', '+hole'], ['snow', '+snow', '+high'], ['gap', '+gap', '+gap'], ['high', '+gap'], ['hole', '+high', '+hole']];
   const total = pool.reduce((s, p) => s + p[1], 0);
@@ -93,7 +103,7 @@ function genLevel(n, seed = 0) {
     if (type) { if (type[0] === '+') { tight = true; type = type.slice(1); } [type, sub = ''] = type.split(':'); }
     else {
       do { let r = rnd() * total; for (const q of pool) { r -= q[1]; if (r <= 0) { type = q[0]; break; } } type = type || 'snow'; }
-      while (type === last && (type === 'tunnel' || type === 'ramp' || type === 'ice' || type === 'climb' || rnd() < 0.6));
+      while (type === last && (type === 'tunnel' || type === 'ramp' || type === 'ice' || type === 'climb' || type === 'thump' || rnd() < 0.6));
       raw = type;
     }
     const sled = type === 'sled'; if (sled) type = 'ball';
@@ -116,6 +126,8 @@ function genLevel(n, seed = 0) {
     else if (type === 'fort') { x += 420; o.x = x; o.w = 44; o.h = 44; o.fx = x; o.high = rnd() < 0.5; o.bx = x + 22; o.by = 100; o.vx = 0; o.state = 0; o.t = 0; o.rot = 0; }
     else if (type === 'high') { o.w = rnd() < 0.5 - 0.2 * d ? 44 : v * R(0.35, 0.6 + 0.6 * d); if (o.w > 120) line(x + 30, x + o.w - 20, 24); }
     else if (type === 'stoat') { x += v * 0.45; o.x = x; o.w = 84; o.h = 84; o.per = lerp(3.2, 2.7, d); o.ph = R(0, 2); o.bx = x + 42; o.vx = 0; o.z = 0; }
+    else if (type === 'gate') { x += v * 0.8; o.x = x; o.w = 84; o.h = 330; o.per = 6.2; o.ph = rnd(); after = 0.9; line(x + 170, x + 170 + v * 0.7, 26); }
+    else if (type === 'thump') { x += v * 0.6; o.x = x; o.w = 150; o.h = 130; o.per = lerp(3.8, 3.4, d); o.ph = rnd(); o.dn = true; after = 0.4; }
     else if (type === 'gap') { o.w = v * R(0.24, 0.3 + 0.1 * d); arc(x + o.w / 2, 150); }
     else if (type === 'ice') { o.w = v * R(0.9, 1.5); line(x + 80, x + o.w - 40, 24); after = 0.3; }
     else if (type === 'icicle') { o.w = 34; o.h = 58; o.state = 0; o.t = 0; o.y = 330; }
@@ -162,7 +174,7 @@ const TRAIT = {
   human: { regen: 1.6, txt: 'Energy comes back faster' }, fox: { draft: 1.8, txt: 'Strongest slipstream' }, moose: { up: 0.6, txt: 'Up again quickest after a fall' }, hare: { top: 1.025, drain: 1.3, txt: 'Fastest, but tires sooner' },
   bear: { heavy: 0.35, climb: 0.9, txt: 'Snowballs hardly slow it down' }, squirrel: { climb: 1.4, txt: 'Climbs like nothing' }, owl: { glide: 0.6, txt: 'Glides while you hold jump' }, elf: { balls: 2, txt: 'Starts every level with snowballs' },
 };
-const MAX_BALLS = 5;
+const MAX_BALLS = 5, CAMP_COUNT = 6;      // CAMP_COUNT: seconds to get ready after a rest
 /* How good the rivals are: speed over the road's own, growth per level, and how hard they chase or wait. */
 const RIVAL = { base: 0.165, lv: 0.006, chase: 0.0002, wait: 0.0001, max: 1.34 };
 const SLOTS = [{ lane: -17, pace: 0.022 }, { lane: -9, pace: -0.012 }, { lane: 10, pace: 0.034 }, { lane: 18, pace: 0.004 }];
@@ -216,7 +228,7 @@ class World {
   leaveCamp() {
     for (const r of [...this.riders].sort((a, b) => b.x - a.x)) if (!r.place) { this.arrive(r); r.x = r.home; }
     for (const r of this.riders) { r.x = r.home; r.place = 0; r.rest = false; r.v = 0; r.y = r.vy = r.tumble = r.leap = r.depth = 0; r.mode = 'road'; r.climb = r.grind = r.wall = null; r.ground = true; r.ghost.clear(); r.plan.clear(); }
-    this.order = []; this.camp = null; this.level++; this.cp = 0; this.count = 2.4; this.ready();
+    this.order = []; this.camp = null; this.level++; this.cp = 0; this.count = CAMP_COUNT; this.ready();
   }
 near(a, b) {
     const out = [];
@@ -229,7 +241,7 @@ near(a, b) {
     this.time += dt;
     if (this.count > 0) {
       const a = Math.ceil(this.count / 0.8); this.count = this.goAt ? this.goAt - this.time : this.count - dt; if (this.count <= 0) this.goAt = 0; const b = Math.ceil(this.count / 0.8);
-      if (a !== b) this.ev('count', Math.max(0, b));
+      if (a !== b && b < 4) this.ev('count', Math.max(0, b));
       for (const r of this.riders) r.t += dt; return;
     }
     if (this.front() > this.levels[this.levels.length - 1].x1 - 7000) this.addLevel(this.levels[this.levels.length - 1].n + 1);
@@ -314,6 +326,7 @@ near(a, b) {
     const fx = this.front(), bx = this.back();
     for (const o of this.near(bx - 3000, fx + 4000)) {
       if (o.type === 'stoat') { const z = stoatZ(o, this.time); o.dz = z - o.z; o.z = z; }
+      else if (o.type === 'thump') { const q = shut(o, this.time); if (q && !o.dn) this.ev('slam', o); o.dn = q; }
       else if (o.type === 'swing') { const a = 0.7 * dsin(this.time * o.om + o.ph); o.ang = a; o.bx = o.cx + dsin(a) * 250; o.by = CLEAR_H + 250 * (1 - dcos(a)); }
       else if (o.type === 'ball') { if (o.x - fx < 1100) o.vx = o.sled ? BALL_V * 1.6 : BALL_V; if (o.bx < bx - 1500) o.vx = 0; o.bx += o.vx * dt; o.rot += o.vx * dt / 36; o.x = o.bx - o.w / 2; }
       else if (o.type === 'hole') { let on = false; for (const r of this.riders) { const d = o.x + 32 - r.x; if (d > -70 && d < Math.max(200, r.v * 0.85)) { on = true; break; } } o.up = clamp(o.up + (on ? dt / 0.16 : -dt / 0.3), 0, 1); }
@@ -351,6 +364,7 @@ near(a, b) {
         case 'climb': if (d > 0 && d < r.v * 0.6) i.w = true; break;
         case 'fort': if (o.state === 2) { if (o.high) { const q = o.bx - r.x; if (q > -50 && q < (r.v + 300) * 0.22) i.duck = true; } else if (jumpAt(o.bx, o.vx)) i.jump = true; } break;
         case 'stoat': { const d2 = o.bx - r.x; if (d2 > -60 && d2 < r.v * 1.5 + 60 && stoatMeets(o, d2, Math.max(40, r.v), this.time)) i.left = true; break; }
+        case 'gate': case 'thump': if (d > 0 && d < r.v * 1.1 + 90 && shutMeets(o, d, clamp(r.v, 220, 900), this.time)) i.left = true; break;
         case 'ball': if (jumpAt(o.bx, o.vx)) i.jump = true; break;
         case 'rail': if (d > 0 && d < r.v * 0.42) i.q = true; break;
         case 'high': if (d < 70 + r.v * 0.08 && end > -24) i.duck = true; break;
@@ -433,7 +447,10 @@ near(a, b) {
     const onIce = r.ice && r.human; if (onIce) { r.iceT += dt; if (r.iceT > 0.4 && r.inv <= 0 && (i.jump || i.q || i.duck || i.w || i.e || i.left || i.right || i.f)) { this.touchedIce(r); return; } i = noInput(); } else r.iceT = 0;
     if (i.e && r.mode === 'road' && r.depth === 0 && r.human && r.diamonds > 0) { r.diamonds--; this.startLeap(r); return; }
 
-    const tv = this.targetSpeed(r, i); r.v += clamp(tv - r.v, -(i.left ? 1000 : 420) * dt, 460 * dt);
+    let tv = this.targetSpeed(r, i);
+    // braking in front of a gate or a thumper is a full stop, everywhere else you keep rolling a little
+    if (i.left && r.mode === 'road') for (const o of this.near(r.x, r.x + 260)) if (blocks(o) && o.x > r.x && !r.ghost.has(o) && shut(o, this.time)) tv = r.x < o.x - 150 ? tv : 0;
+    r.v += clamp(tv - r.v, -(i.left ? 1000 : 420) * dt, 460 * dt);
     const px = r.x; r.x += r.v * dt;
     const bank = r.mode === 'bank';
 
@@ -512,6 +529,16 @@ near(a, b) {
       // just been up from a fall: stay low under a high rail, and rivals get back on a rail, instead of going through
       if (r.ghost.has(o)) { if (inX && !bank && o.type === 'high') r.duck = Math.max(r.duck, 0.1); else if (inX && !bank && !r.human && o.type === 'rail' && r.ground && r.x < end - 60) this.mount(r, o); continue; }
       if (onIce && o.type !== 'ice') continue;      // nothing else can hurt you while you keep still
+      if (blocks(o)) {
+        if (shut(o, this.time) && r.x + 14 > o.x) {
+          if (r.x < o.x + 18) { // in front of it: a slow rider just stops, a fast one bounces back and waits again
+            r.x = o.x - 14; if (r.inv > 0 || r.v < 200) { r.v = 0; continue; }
+            this.crash(r, null, `${o.type === 'gate' ? 'The gate is shut' : 'Ice thumper'}! ${PHONE ? 'BRAKE' : 'Brake with A'}, wait, then go`); r.slide = -80; return;
+          }
+          if (o.type === 'thump' && r.x - 10 < end && r.inv <= 0) { this.crash(r, o, 'Thumped! Go right after it lifts', end + 34); return; }
+        }
+        if (r.x - 14 > end) this.cleared(r, o); continue;
+      }
       let hit = false, why = '', slide = 0;
       switch (o.type) {
         case 'snow': { const q = (r.x - o.x - o.w / 2) / (o.w / 2 + 6); hit = Math.abs(q) < 1 && r.y < o.h * (1 - q * q) * 0.72; why = `Snow pile! Jump with ${KN.jump}`; break; }
@@ -546,4 +573,4 @@ near(a, b) {
   dodge(r, o) { if (o.type === 'high' || o.type === 'swing' || o.type === 'fort' && o.high) r.duck = Math.max(r.duck, 0.4); else if (o.type === 'rail') this.mount(r, o); else { r.y = Math.max(r.y, o.type === 'snow' ? 34 : 24); r.vy = Math.max(r.vy, 520); r.ground = false; r.ramp = null; } }
   cleared(r, o) { if (r.ghost.has(o)) return; r.ghost.add(o); r.plan.delete(o); if (r.human) this.ev('clear', { o, r }); }
 }
-if (typeof module !== 'undefined') module.exports = { World, RIVAL, TICK, TRAIT, packInput, unpackInput, dsin, CUP, CAST, TRICKS, LAST, genLevel, baseSpeed, levelLen, noInput, clamp, levelStart };
+if (typeof module !== 'undefined') module.exports = { World, RIVAL, TICK, TRAIT, packInput, unpackInput, dsin, CUP, CAST, TRICKS, LAST, genLevel, baseSpeed, levelLen, noInput, clamp, levelStart, shut, blocks, CAMP_COUNT };

@@ -15,6 +15,7 @@ Two to five people race for the Forest Cup; computer rivals fill the empty place
 - Everybody reports their own finishing time; the host waits 0.3 s and orders them by time.
 - Lost connection: the computer skates for you, and you get your rider back when the line returns.
 - No hearts are lost when playing together, and the scores do not go to the high score list.
+- By the fire anybody can start the next level once everybody is in. It starts by itself after 45 s; a chat message always leaves at least 20 s.
 - Chat in the room and at the rest area: up to 60 letters, passed on by the server and never stored.
 
 **Known limits**

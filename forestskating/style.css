@@ -79,3 +79,6 @@ span#nm::after{content:"";display:inline-block;width:.1em;height:1em;vertical-al
 .side{position:absolute;left:2%;bottom:2.5%;width:50%;background:rgba(60,40,28,.88);border-radius:.8em;padding:.1em .7em .6em}
 .side .chat{margin-top:.5em}
 .side #log{height:3.2em}.side .quick{flex-wrap:nowrap}.side .quick input{flex:1 1 8em}
+/* camp site */
+.sign{position:absolute;left:2%;top:4%;font-size:2.1em;font-weight:800;color:#ffe2a6;text-shadow:0 .08em 0 #3a211c,0 0 .7em rgba(255,140,50,.9)}
+#ui.camp{background:none}#rest{margin:.5em 0 0;text-align:center;opacity:.8;font-size:.95em}#rest:empty{display:none}

@@ -85,3 +85,9 @@ How this game was made: the prompts about the game, in order and in the original
 > also if server is reserved. just say something like sorry on top of the create server button or whatever.
 
 **Result:** "Play together" looks at the server first. Free: choose a password, and the server is reserved for you and your friends. Taken: it says sorry, and friends can type the password to join. Room codes are gone from the screens, and the invitation link still works.
+
+### 13. Campsite, big obstacles and an ice thumper
+
+> there was a bug i could not move to next level after chatting. i wish there was more special campsite screen feeling and more delay there before it starts. i want färö island flag and some african country flag next to nigeria but more west. and i want one special case where thers so big obstacle that you really need to break a lot and wait before going through. on later levels make some ice thumper coming from the sky pounding the ground so you must wait before ogoing through. keep it simple graphics. all in all no need so special graphics just same mood. cool.
+
+**Result:** the chat bug is fixed: the game froze when everybody had sat by the fire for 14 seconds. The camp is now a night scene around the fire with sparks, anybody can press on, and there is more time both by the fire and before the start. Flags of the Faroe Islands and Benin wave by the road. From level 2 every level has one great gate where you brake to a stop and wait for the green light, and from level 4 an ice thumper pounds the road.
